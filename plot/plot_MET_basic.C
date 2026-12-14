@@ -17,6 +17,12 @@
 //   root -l -b -q 'plot_MET_basic.C+("/path/files_*.root", "plots", "MetTree", -1,
 //        "#sqrt{s} = 14 TeV", "MC21 #mu = 140", "Z#mu#mu")'
 // The file argument accepts a wildcard (TChain).
+// This macro does not read tower branches, so there is no automatic suffix: the last
+// argument "tag" (e.g. "_data" or "_mc") is added to the output file names.
+// Normalisation (last argument "normalize", default true): the 2D maps and the
+// mu histograms are divided by the number of events, so samples of different
+// size can be compared; the per mu slice distributions (4a, 4b) are always
+// normalised to unit area. Use normalize=false for raw counts.
 //
 // ATLAS style and labels: AtlasStyle.C, AtlasLabels.C and AtlasUtils.C (and their
 // .h) must be in the directory where you run root, exactly as in plot_MET_vs_mu.C.
@@ -57,20 +63,11 @@ const double kMetMax = 200.0;  // GeV, upper edge of the MET axis (overflow goes
 const int kMetBins = 100;      // 2 GeV per bin
 
 // thresholds for the "fraction above threshold" plots, in GeV
-const std::vector<double> kThresholds = {1, 5, 10};
+const std::vector<double> kThresholds = {30.0, 50.0, 80.0};
 
 // mu slices for the distributions: [lo, hi)
-// const std::vector<std::pair<double, double> > kSlices = {
-//     {80.0, 100.0}, {100.0, 120.0}, {120.0, 140.0}, {140.0, 160.0}};//high_mu_data
 const std::vector<std::pair<double, double> > kSlices = {
-    {40.0, 50.0}, {50.0, 60.0}, {60.0, 70.0}, {70.0, 80.0}};//avemu_data
-
-
-// const std::vector<std::pair<double, double> > kSlices = {
-//     {129, 135.0}, {135.0, 140.0}, {140.0, 145.0}, {145.0, 151.0}};//mu140_mc
-
-// const std::vector<std::pair<double, double> > kSlices = {
-    // {189, 195.0}, {195.0, 200.0}, {200.0, 205.0}, {205.0, 211.0}};//mu200_mc
+    {80.0, 100.0}, {100.0, 120.0}, {120.0, 140.0}, {140.0, 160.0}};
 
 const int kColors[] = {kBlack, kRed + 1, kBlue + 1, kGreen + 2, kOrange + 1, kMagenta + 1};
 
@@ -90,9 +87,12 @@ void drawLabels() {
   if (!gLine4.empty()) latex.DrawLatexNDC(.20, .75, gLine4.c_str());
 }
 
+std::string gTag = "";  // optional suffix for the file names, e.g. "_data" or "_mc"
+bool gNorm = true;      // normalise the distributions to the number of events
+
 void save(TCanvas* c, const std::string& outdir, const std::string& name) {
-  c->SaveAs((outdir + "/" + name + ".png").c_str());
-  c->SaveAs((outdir + "/" + name + ".pdf").c_str());
+  c->SaveAs((outdir + "/" + name + gTag + ".png").c_str());
+  c->SaveAs((outdir + "/" + name + gTag + ".pdf").c_str());
 }
 
 // -------------------------------------------------------------------- data
@@ -158,6 +158,8 @@ void plotMetVsMu(const Data& d, const std::string& outdir) {
   TH2D* h = new TH2D("h_met_vs_mu", ";Actual #mu;jFEX E_{T}^{miss} [GeV]", kMuBins, kMuMin, kMuMax,
                      kMetBins, 0., kMetMax);
   for (size_t i = 0; i < d.met.size(); ++i) h->Fill(d.mu[i], std::min<double>(d.met[i], kMetMax - 1e-3));
+  if (gNorm && !d.met.empty()) h->Scale(1.0 / d.met.size());
+  h->GetZaxis()->SetTitle(gNorm ? "Fraction of events" : "Events");
   TCanvas* c = new TCanvas("c1", "MET vs mu", 900, 750);
   c->SetRightMargin(0.15);
   c->SetLogz();
@@ -320,6 +322,12 @@ void plotMuVsAvg(const Data& d, const std::string& outdir) {
     h->Fill(d.avgMu[i], d.mu[i]);
     diff->Fill(d.mu[i] - d.avgMu[i]);
   }
+  if (gNorm && diff->GetEntries() > 0) {
+    h->Scale(1.0 / diff->GetEntries());
+    diff->Scale(1.0 / diff->GetEntries());
+    diff->GetYaxis()->SetTitle("Fraction of events");
+  }
+  h->GetZaxis()->SetTitle(gNorm ? "Fraction of events" : "Events");
   TCanvas* c = new TCanvas("c5", "mu vs avg mu", 900, 750);
   c->SetRightMargin(0.15);
   c->SetLogz();
@@ -339,8 +347,11 @@ void plotMuVsAvg(const Data& d, const std::string& outdir) {
 // -------------------------------------------------------------- entry point
 void plot_MET_basic(const char* filename, const char* outdir = "plots", const char* treeName = "MetTree",
                     long maxEntries = -1, const char* line2 = "#sqrt{s} = 13.6 TeV",
-                    const char* line3 = "Data 2026", const char* line4 = "Physics-Main, Z#mu#mu, L1CALO1") {
+                    const char* line3 = "Data 2026", const char* line4 = "Physics-Main, Z#mu#mu, L1CALO1",
+                    const char* tag = "", bool normalize = true) {
   gROOT->SetBatch(1);
+  gTag = tag;
+  gNorm = normalize;
   gLine2 = line2;
   gLine3 = line3;
   gLine4 = line4;

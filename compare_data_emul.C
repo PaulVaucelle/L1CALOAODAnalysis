@@ -23,6 +23,9 @@
 //   4_missing_vs_eta          fraction of towers (Et > 0) without partner, vs eta
 //   5_sumEt_emul_vs_data      per event scalar sum of Et, emulated vs data
 //   6_sumEtDiff_vs_mu         per event sum(emul) - sum(data) vs ActualMu
+// Normalisation (last argument "normalize", default true): plots 1 and 2 are in
+// towers per event, plot 5 in fraction of events; plots 3, 4, 6 are profiles.
+// Use normalize=false for raw counts.
 // and a table in the terminal: counts of matched, missing and identical towers.
 //
 // Run (ACLiC):
@@ -58,6 +61,7 @@
 
 namespace {
 
+bool gNorm = true;  // normalise the distributions to the number of events
 const double kEtaMax = 4.9;
 const int kEtaBins = 98;
 const double kMuMin = 20.0, kMuMax = 180.0;
@@ -108,12 +112,14 @@ struct Counts {
 void compare_data_emul(const char* filename, const char* outdir = "plots_cmp", const char* treeName = "MetTree",
                        long maxEntries = -1, const char* line2 = "#sqrt{s} = 13.6 TeV",
                        const char* line3 = "Data 2026", const char* line4 = "Physics-Main, Z#mu#mu, L1CALO1",
-                       const char* emulPrefix = "jTower", const char* dataPrefix = "jTower_data") {
+                       const char* emulPrefix = "jTower", const char* dataPrefix = "jTower_data",
+                       bool normalize = true) {
   gROOT->SetBatch(1);
   SetAtlasStyle();
   gLine2 = line2;
   gLine3 = line3;
   gLine4 = line4;
+  gNorm = normalize;
   gSystem->mkdir(outdir, true);
 
   TChain chain(treeName);
@@ -304,6 +310,8 @@ void compare_data_emul(const char* filename, const char* outdir = "plots_cmp", c
     TCanvas* c = new TCanvas("c1", "Et emul vs data", 900, 750);
     c->SetRightMargin(0.15);
     c->SetLogz();
+    if (gNorm) h2->Scale(1.0 / nEventsBoth);
+    h2->GetZaxis()->SetTitle(gNorm ? "Towers per event" : "Towers");
     h2->Draw("COLZ");
     drawLabels();
     save(c, outdir, "1_Et_emul_vs_data");
@@ -319,13 +327,18 @@ void compare_data_emul(const char* filename, const char* outdir = "plots_cmp", c
     leg->SetTextFont(42);
     leg->SetTextSize(0.032);
     leg->SetNColumns(2);
-    double ymax = 0;
-    for (int s = 0; s < 7; ++s) ymax = std::max(ymax, hDiff[s]->GetMaximum());
+    double ymax = 0, ymin = 1e30;
+    for (int s = 0; s < 7; ++s) {
+      if (gNorm) hDiff[s]->Scale(1.0 / nEventsBoth);
+      hDiff[s]->GetYaxis()->SetTitle(gNorm ? "Towers per event" : "Towers");
+      ymax = std::max(ymax, hDiff[s]->GetMaximum());
+      if (hDiff[s]->GetEntries() > 0) ymin = std::min(ymin, hDiff[s]->GetMinimum(0.));
+    }
     bool first = true;
     for (int s = 0; s < 7; ++s) {
       if (hDiff[s]->GetEntries() == 0) continue;
       hDiff[s]->SetLineColor(kColors[s]);
-      hDiff[s]->GetYaxis()->SetRangeUser(0.5, 100.0 * ymax);
+      hDiff[s]->GetYaxis()->SetRangeUser(0.3 * ymin, 100.0 * ymax);
       hDiff[s]->Draw(first ? "HIST" : "HIST SAME");
       first = false;
       leg->AddEntry(hDiff[s], kSourceName[s], "l");
@@ -376,6 +389,8 @@ void compare_data_emul(const char* filename, const char* outdir = "plots_cmp", c
     TH2D* h = new TH2D("h2_sum", ";Sum of data tower E_{T} [GeV];Sum of emulated tower E_{T} [GeV]", 100, 0.,
                        1.05 * vmax, 100, 0., 1.05 * vmax);
     for (size_t i = 0; i < sumD.size(); ++i) h->Fill(sumD[i], sumE[i]);
+    if (gNorm && !sumD.empty()) h->Scale(1.0 / sumD.size());
+    h->GetZaxis()->SetTitle(gNorm ? "Fraction of events" : "Events");
     TCanvas* c = new TCanvas("c5", "sum Et", 900, 750);
     c->SetRightMargin(0.15);
     c->SetLogz();

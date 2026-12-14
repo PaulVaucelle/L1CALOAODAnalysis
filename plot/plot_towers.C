@@ -7,7 +7,9 @@
 //   <prefix>_calosource, <prefix>_SimID           vector<int>
 //   ActualMu                                      vector<float> (optional)
 //
-// Plots (PNG and PDF in outdir):
+// Plots (PNG and PDF in outdir). The file names get a suffix saying which tower
+// container was used: _emulated (prefix jTower) or _datatowers (prefix
+// jTower_data), and the plots carry a matching label line.
 //   1_EtOverW_<group>        distribution of Et/w per threshold group, with the
 //                            low/high thresholds drawn (needs the weight file)
 //   2a_meanEtOverW_vs_eta    mean Et/w vs eta per calo source (needs weights)
@@ -19,7 +21,11 @@
 //   5_nTowers_per_event      tower multiplicity; duplicates (same SimID and
 //                            source in one event) are counted and printed
 //
-// Thresholds drawn on plot 1 : the JfexSystemSettings
+// Normalisation (last argument "normalize", default true): plot 1 is in towers per
+// event, plot 5 in fraction of events; the profiles and maps are means and need no
+// normalisation. Use normalize=false for raw counts.
+//
+// Thresholds drawn on plot 1 (UNVERIFIED hypothesis): the JfexSystemSettings
 // values are firmware counts, 25 MeV per count for LAr groups and 500 MeV per
 // count for Tile. The repo defaults (100 and 1000 MeV) are drawn as well.
 //
@@ -74,7 +80,7 @@ const double kPi = 3.14159265358979323846;
 const double kRatioMax = 4000.0;  // MeV, upper edge of the Et/w axis (overflow in the last bin)
 const int kRatioBins = 100;
 
-// threshold groups: Em, HadTrex, HadLar, Fcal
+// threshold groups, same order as in JFexPuReplica.h: Em, HadTrex, HadLar, Fcal
 const char* kGroupName[4] = {"EM (barrel, EMEC)", "Had Tile (Trex)", "Had HEC", "FCal"};
 const char* kGroupTag[4] = {"EM", "HadTrex", "HadLar", "Fcal"};
 const int kDbLow[4] = {16, 0, 20, 22};   // counts, JfexSystemSettings
@@ -87,6 +93,10 @@ const int kColors[] = {kBlack, kRed + 1, kBlue + 1, kGreen + 2, kOrange + 1, kMa
 std::string gLine2 = "#sqrt{s} = 13.6 TeV";
 std::string gLine3 = "Data 2026";
 std::string gLine4 = "Physics-Main, Z#mu#mu, L1CALO1";
+// which tower container was used: suffix added to the file names and label on the plots
+bool gNorm = true;  // normalise the distributions to the number of events
+std::string gSuffix = "";
+std::string gTowerLabel = "";
 
 void drawLabels() {
   ATLASLabel(0.20, 0.90, "Internal");
@@ -96,11 +106,12 @@ void drawLabels() {
   if (!gLine2.empty()) latex.DrawLatexNDC(.20, .85, gLine2.c_str());
   if (!gLine3.empty()) latex.DrawLatexNDC(.20, .80, gLine3.c_str());
   if (!gLine4.empty()) latex.DrawLatexNDC(.20, .75, gLine4.c_str());
+  if (!gTowerLabel.empty()) latex.DrawLatexNDC(.20, .70, gTowerLabel.c_str());
 }
 
 void save(TCanvas* c, const std::string& outdir, const std::string& name) {
-  c->SaveAs((outdir + "/" + name + ".png").c_str());
-  c->SaveAs((outdir + "/" + name + ".pdf").c_str());
+  c->SaveAs((outdir + "/" + name + gSuffix + ".png").c_str());
+  c->SaveAs((outdir + "/" + name + gSuffix + ".pdf").c_str());
 }
 
 // calo source -> threshold group
@@ -162,16 +173,31 @@ TLegend* makeLegend(double x1, double y1, double x2, double y2, int ncol = 1) {
 }  // namespace
 
 // -------------------------------------------------------------- entry point
-void plot_towers(const char* filename, const char* weightsFile = "", const char* prefix = "jTower_data",
+void plot_towers(const char* filename, const char* weightsFile = "", const char* prefix = "jTower",
                  const char* outdir = "plots_towers", const char* treeName = "MetTree", long maxEntries = -1,
                  const char* line2 = "#sqrt{s} = 13.6 TeV", const char* line3 = "Data 2026",
                  const char* line4 = "Physics-Main, Z#mu#mu, L1CALO1", int larMevPerCount = 25,
-                 int tileMevPerCount = 500) {
+                 int tileMevPerCount = 500, bool normalize = true) {
   gROOT->SetBatch(1);
   SetAtlasStyle();
   gLine2 = line2;
   gLine3 = line3;
   gLine4 = line4;
+  gNorm = normalize;
+  // suffix and label from the tower prefix: jTower = emulated, jTower_data = data towers
+  {
+    const std::string p = prefix;
+    if (p == "jTower") {
+      gSuffix = "_emulated";
+      gTowerLabel = "Emulated jFEX towers";
+    } else if (p == "jTower_data") {
+      gSuffix = "_datatowers";
+      gTowerLabel = "Data jFEX towers";
+    } else {
+      gSuffix = "_" + p;
+      gTowerLabel = "Towers: " + p;
+    }
+  }
   gSystem->mkdir(outdir, true);
 
   // ---- weights
@@ -180,7 +206,7 @@ void plot_towers(const char* filename, const char* weightsFile = "", const char*
   if (hasW) std::cout << "Weights loaded: " << weights.size() << std::endl;
   else std::cout << "No weight file: plots 1, 2a and 2b are skipped" << std::endl;
 
-  // thresholds in MeV
+  // thresholds in MeV (hypothesis for the DB values)
   double dbLowMeV[4], dbHighMeV[4];
   for (int g = 0; g < 4; ++g) {
     const int scale = (g == 1) ? tileMevPerCount : larMevPerCount;
@@ -265,6 +291,7 @@ void plot_towers(const char* filename, const char* weightsFile = "", const char*
   std::cout << "Reading " << n << " of " << nEntries << " events" << std::endl;
   std::vector<float> muList;
   long long nTowersTot = 0, nPositive = 0, nDup = 0, nMissingW = 0, nBadEvents = 0, nEventsWithDup = 0;
+  long long nEventsUsed = 0;
   std::unordered_set<long long> seen;
 
   for (Long64_t i = 0; i < n; ++i) {
@@ -274,8 +301,8 @@ void plot_towers(const char* filename, const char* weightsFile = "", const char*
       ++nBadEvents;
       continue;
     }
+    ++nEventsUsed;
     seen.clear();
-    if (i % 500 == 0) {std::cout << " entry i : "<<i<<std::endl; }
     double sumEt = 0.;
     int nAbove[3] = {0, 0, 0};
     long long dupThisEvent = 0;
@@ -328,20 +355,26 @@ void plot_towers(const char* filename, const char* weightsFile = "", const char*
 
   // ---- plot 1: Et / w per group, with the thresholds
   if (hasW) {
+    // per event normalisation: towers per event in each bin (keeps the absolute density,
+    // so the number of towers in the [low, high] window can be compared between samples)
+    for (int g = 0; g < 4; ++g) {
+      if (gNorm && hRatio[g]->GetEntries() > 0) hRatio[g]->Scale(1.0 / hRatio[g]->GetEntries());//nEventsUsed
+      hRatio[g]->GetYaxis()->SetTitle(gNorm ? "Towers per event / 40 MeV" : "Towers / 40 MeV");
+    }
     for (int g = 0; g < 4; ++g) {
       if (hRatio[g]->GetEntries() == 0) continue;
       TCanvas* c = new TCanvas(Form("c1_%d", g), "Et over w", 900, 750);
       c->SetLogy();
       hRatio[g]->SetLineColor(kBlack);
-      hRatio[g]->GetYaxis()->SetRangeUser(0.5, 30.0 * hRatio[g]->GetMaximum());
+      const double ymin = 0.3 * hRatio[g]->GetMinimum(0.), ymax = 300.0 * hRatio[g]->GetMaximum();
+      hRatio[g]->GetYaxis()->SetRangeUser(ymin, ymax);
       hRatio[g]->Draw("HIST");
-      const double ymin = 0.5, ymax =  hRatio[g]->GetMaximum();//30.0 *
       TLegend* leg = makeLegend(0.50, 0.70, 0.92, 0.90);
       leg->AddEntry(hRatio[g], kGroupName[g], "l");
-      TLine* l1 = new TLine(dbLowMeV[g], ymin, dbLowMeV[g], ymax);
-      TLine* l2 = new TLine(dbHighMeV[g], ymin, dbHighMeV[g], ymax);
-      TLine* l3 = new TLine(kRepoLow, ymin, kRepoLow, ymax);
-      TLine* l4 = new TLine(kRepoHigh, ymin, kRepoHigh, ymax);
+      TLine* l1 = new TLine(dbLowMeV[g], ymin, dbLowMeV[g], ymax/300.);
+      TLine* l2 = new TLine(dbHighMeV[g], ymin, dbHighMeV[g], ymax/300.);
+      TLine* l3 = new TLine(kRepoLow, ymin, kRepoLow, ymax/300.);
+      TLine* l4 = new TLine(kRepoHigh, ymin, kRepoHigh, ymax/300.);
       for (TLine* l : {l1, l2}) {
         l->SetLineColor(kRed + 1);
         l->SetLineWidth(2);
@@ -461,6 +494,8 @@ void plot_towers(const char* filename, const char* weightsFile = "", const char*
   // ---- plot 5: multiplicity
   {
     TCanvas* c = new TCanvas("c5", "multiplicity", 900, 750);
+    if (gNorm && hN->GetEntries() > 0) hN->Scale(1.0 / hN->GetEntries());
+    hN->GetYaxis()->SetTitle(gNorm ? "Fraction of events" : "Events");
     hN->GetYaxis()->SetRangeUser(0., 1.9 * hN->GetMaximum());
     hN->SetLineColor(kBlack);
     hN->Draw("HIST");
