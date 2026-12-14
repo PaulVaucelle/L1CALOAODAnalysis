@@ -1,0 +1,292 @@
+// JFexPuReplica.h
+//
+// Standalone C++ replica (no ROOT, no Athena) of the jFEX MET pile-up
+// subtraction implemented in L1CaloAODAnalysis:
+//   - Root/jFEXPileUpTool.cxx          (rho per block and region, subtraction)
+//   - Root/jFEXMetAlgoEmulation.cxx    (vector sum of the corrected towers)
+//
+// The code follows the original line by line, with the same types (float
+// accumulators, int Et, float to int truncation), so that the result can be
+// compared bit for bit with the original. Compile WITHOUT fused multiply-add
+// contraction (-ffp-contract=off) and without -ffast-math.
+//
+// Usage sketch:
+//   jfexpu::Weights weights;  weights.load("simID_weights.txt");
+//   jfexpu::TowerSet ts;
+//   for each event { for each tower ts.addTower(et, eta, phi, src, id, weights);
+//                    ts.endEvent(); }
+//   std::vector<double> met = ts.metGeV(&params, jfexpu::EtaMode::Fixed);
+//
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <fstream>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace jfexpu {
+
+// calo sources, as in jFEXUtils::CaloSource
+enum CaloSource { BARREL = 0, TILE = 1, EMEC = 2, HEC = 3, FCAL1 = 4, FCAL2 = 5, FCAL3 = 6 };
+
+// regions used for rho (comment in jFEXPileUpTool::setupEvent)
+enum Region { EM = 0, HAD1 = 1, HAD2 = 2, HAD3 = 3, FCAL = 4 };
+
+// threshold groups: thresholds are chosen per calo source
+enum Group { G_EM = 0, G_HAD_TREX = 1, G_HAD_LAR = 2, G_FCAL = 3 };
+
+constexpr int kRegions = 5;
+constexpr int kModules = 6;
+constexpr int kBlocks = 12;  // 2 per module: phi half 0 (fpga 0) and 1 (fpga 3)
+constexpr double kPi = 3.14159265358979323846;
+
+// Fixed: compare the true eta. Buggy: int eta = tower->eta() as in
+// jFEXPileUpTool.cxx line 65 (truncation toward zero).
+enum class EtaMode { Fixed, Buggy };
+
+// thresholds per group (em, had_trex, had_lar, fcal) and floor puNC
+struct Params {
+  int low[4];
+  int high[4];
+  int puNc;
+};
+
+// defaults of jFEXPileUpTool.h, in MeV
+inline Params defaultParamsMeV() { return Params{{100, 100, 100, 100}, {1000, 1000, 1000, 1000}, 0}; }
+
+// values of the JfexSystemSettings folder (coolinit), in firmware counts
+inline Params dbCounts() { return Params{{16, 0, 20, 22}, {80, 3, 64, 80}, 0}; }
+
+// ASSUMPTION (not verified in L1CaloFEXSim): LAr like groups are 25 MeV per
+// count, Tile is 500 MeV per count (as in jFEXMet.cxx for the tower Et).
+inline Params dbCountsToMeV(const Params& db, int larMevPerCount = 25, int tileMevPerCount = 500) {
+  Params out = db;
+  for (int g = 0; g < 4; ++g) {
+    int scale = (g == G_HAD_TREX) ? tileMevPerCount : larMevPerCount;
+    out.low[g] = db.low[g] * scale;
+    out.high[g] = db.high[g] * scale;
+  }
+  return out;
+}
+
+// weights of simID_weights.txt (lines "id_source weight").
+// A missing key gives 0, like std::map::operator[] in the original.
+class Weights {
+ public:
+  bool load(const std::string& path) {
+    std::ifstream in(path);
+    if (!in) return false;
+    std::string key;
+    float value;
+    while (in >> key >> value) {
+      std::size_t pos = key.find('_');
+      if (pos == std::string::npos) continue;
+      int id = std::stoi(key.substr(0, pos));
+      int src = std::stoi(key.substr(pos + 1));
+      m_map[makeKey(id, src)] = value;
+    }
+    return !m_map.empty();
+  }
+  float get(int id, int src, bool* found = nullptr) const {
+    auto it = m_map.find(makeKey(id, src));
+    if (found) *found = (it != m_map.end());
+    return it != m_map.end() ? it->second : 0.0f;
+  }
+  std::size_t size() const { return m_map.size(); }
+  static long long makeKey(int id, int src) { return static_cast<long long>(id) * 10 + src; }
+
+ private:
+  std::unordered_map<long long, float> m_map;
+};
+
+// eta zone of jFEXPileUpTool::setupEvent (strict inequalities)
+inline int zoneFromEta(double e) {
+  if (e < -2.4) return 0;
+  if (e > -2.4 && e < -1.6) return 1;
+  if (e > -1.6 && e < -0.8) return 2;
+  if (e > -0.8 && e < 0.0) return 3;
+  if (e > 0.0 && e < 0.8) return 4;
+  if (e > 0.8 && e < 1.6) return 5;
+  if (e > 1.6 && e < 2.4) return 6;
+  if (e > 2.4) return 7;
+  return -1;
+}
+
+// bit m is set if the rho block of module m receives the tower
+inline unsigned char zoneMask(int zone) {
+  static const unsigned char masks[8] = {
+      0x01,  // eta < -2.4         : module 0
+      0x03,  // -2.4 .. -1.6       : modules 0 1
+      0x07,  // -1.6 .. -0.8       : modules 0 1 2
+      0x0E,  // -0.8 .. 0          : modules 1 2 3
+      0x1C,  // 0 .. 0.8           : modules 2 3 4
+      0x38,  // 0.8 .. 1.6         : modules 3 4 5
+      0x30,  // 1.6 .. 2.4         : modules 4 5
+      0x20   // > 2.4              : module 5
+  };
+  return (zone >= 0) ? masks[zone] : 0;
+}
+
+struct Tower {
+  int etMeV;  // int in the original
+  float w;
+  unsigned char region, group, half, module, counted, maskFixed, maskBuggy;
+  double cosPhi, sinPhi;
+};
+
+class TowerSet {
+ public:
+  TowerSet() : m_evBegin(1, 0) {}
+
+  // returns false if the tower is a duplicate (same event, id, source) and was dropped
+  bool addTower(int etMeV, float eta, float phi, int src, int id, const Weights& weights) {
+    if (!m_seen.insert(Weights::makeKey(id, src)).second) {
+      ++m_nDuplicates;
+      return false;
+    }
+    Tower t;
+    t.etMeV = etMeV;
+    bool found = false;
+    t.w = weights.get(id, src, &found);
+    if (!found) ++m_nMissingWeights;
+
+    const double e = eta;    // float promoted to double, like the original comparisons
+    const double ph = phi;
+
+    // region (jFEXPileUpTool::getTowerRegion)
+    const double absEta = std::fabs(e);
+    if (src == BARREL || src == EMEC) {
+      t.region = EM;
+    } else if (src == FCAL1 || src == FCAL2 || src == FCAL3) {
+      t.region = FCAL;
+    } else if (absEta < 1.5) {
+      t.region = HAD1;
+    } else if (absEta < 1.6) {
+      t.region = HAD2;
+    } else {
+      t.region = HAD3;
+    }
+
+    // threshold group
+    switch (src) {
+      case TILE: t.group = G_HAD_TREX; break;
+      case HEC: t.group = G_HAD_LAR; break;
+      case FCAL1:
+      case FCAL2:
+      case FCAL3: t.group = G_FCAL; break;
+      default: t.group = G_EM; break;  // barrel, emec
+    }
+
+    // phi half: 0 for [-pi/4, 3pi/4), 1 for the complement
+    const bool inHalf0 = (ph >= -kPi / 4 && ph < 3 * kPi / 4);
+    const bool inHalf1 = ((ph >= 3 * kPi / 4 && ph < kPi) || (ph >= -kPi && ph < -kPi / 4));
+    t.half = inHalf1 ? 1 : 0;
+    t.counted = (inHalf0 || inHalf1) ? 1 : 0;
+
+    // home module from eta (isTowerInEtaCore)
+    if (e < -1.6) t.module = 0;
+    else if (e < -0.8) t.module = 1;
+    else if (e < 0.0) t.module = 2;
+    else if (e < 0.8) t.module = 3;
+    else if (e < 1.6) t.module = 4;
+    else t.module = 5;
+
+    t.cosPhi = std::cos(ph);
+    t.sinPhi = std::sin(ph);
+
+    t.maskFixed = zoneMask(zoneFromEta(e));
+    t.maskBuggy = zoneMask(zoneFromEta(static_cast<double>(static_cast<int>(eta))));
+
+    m_towers.push_back(t);
+    return true;
+  }
+
+  void endEvent() {
+    m_evBegin.push_back(m_towers.size());
+    m_seen.clear();
+  }
+
+  std::size_t nEvents() const { return m_evBegin.size() - 1; }
+  std::size_t nTowers() const { return m_towers.size(); }
+  std::size_t nDuplicates() const { return m_nDuplicates; }
+  std::size_t nMissingWeights() const { return m_nMissingWeights; }
+
+  // MET per event in GeV. params == nullptr means no correction at all.
+  std::vector<double> metGeV(const Params* params, EtaMode mode) const {
+    std::vector<double> out(nEvents());
+    for (std::size_t i = 0; i < nEvents(); ++i) {
+      out[i] = eventMetGeV(m_evBegin[i], m_evBegin[i + 1], params, mode);
+    }
+    return out;
+  }
+
+ private:
+  double eventMetGeV(std::size_t b, std::size_t e, const Params* p, EtaMode mode) const {
+    float rhos[kBlocks][kRegions];
+    float counts[kBlocks][kRegions];
+    for (int i = 0; i < kBlocks; ++i) {
+      for (int j = 0; j < kRegions; ++j) {
+        rhos[i][j] = 0.f;
+        counts[i][j] = 0.f;
+      }
+    }
+
+    if (p) {
+      // jFEXPileUpTool::setupEvent
+      for (std::size_t k = b; k < e; ++k) {
+        const Tower& t = m_towers[k];
+        const float lower = static_cast<float>(p->low[t.group]);
+        const float upper = static_cast<float>(p->high[t.group]);
+        const float ratio = static_cast<float>(t.etMeV) / t.w;  // inf or nan if w == 0
+        if (ratio > lower && ratio < upper) {
+          const unsigned char mask = (mode == EtaMode::Buggy) ? t.maskBuggy : t.maskFixed;
+          for (int m = 0; m < kModules; ++m) {
+            if ((mask >> m) & 1) {
+              const int block = t.half + 2 * m;
+              rhos[block][t.region] += ratio;
+              counts[block][t.region] += 1.f;
+            }
+          }
+        }
+      }
+      for (int i = 0; i < kBlocks; ++i) {
+        for (int j = 0; j < kRegions; ++j) {
+          if (counts[i][j] > 0) rhos[i][j] /= counts[i][j];
+          else rhos[i][j] = 0.f;
+        }
+      }
+    }
+
+    // jFEXMetAlgoEmulation::process with jFEXPileUpTool::correctTowerEnergy
+    double ex = 0.;
+    double ey = 0.;
+    for (std::size_t k = b; k < e; ++k) {
+      const Tower& t = m_towers[k];
+      int etOut;
+      if (p) {
+        float corr = static_cast<float>(t.etMeV) - rhos[2 * t.module + t.half][t.region] * t.w;
+        if (corr < static_cast<float>(p->puNc)) corr = 0.f;
+        etOut = static_cast<int>(corr);  // float to int, truncation toward zero
+      } else {
+        etOut = t.etMeV;
+      }
+      if (t.counted) {
+        ex += etOut * t.cosPhi;
+        ey += etOut * t.sinPhi;
+      }
+    }
+    return std::sqrt(ex * ex + ey * ey) / 1000.0;
+  }
+
+  std::vector<Tower> m_towers;
+  std::vector<std::size_t> m_evBegin;
+  std::unordered_set<long long> m_seen;
+  std::size_t m_nDuplicates = 0;
+  std::size_t m_nMissingWeights = 0;
+};
+
+}  // namespace jfexpu
