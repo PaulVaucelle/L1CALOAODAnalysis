@@ -17,7 +17,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
-
+#include <fstream>
 #include "TFile.h"
 #include "TTree.h"
 #include "TTreeReader.h"
@@ -147,9 +147,9 @@ int main(int argc, char** argv) {
   compare("no correction", ts.metGeV(nullptr, EtaMode::Fixed), ref);
   const jfexpu::Params repoDefaults = jfexpu::defaultParamsMeV();
   const jfexpu::Params dbMev = jfexpu::dbCountsToMeV(jfexpu::dbCounts());
-  // compare("repo defaults (100-1000 MeV), eta buggy", ts.metGeV(&repoDefaults, EtaMode::Buggy), ref);
-  compare("repo defaults (100-1000 MeV), eta fixed", ts.metGeV(&repoDefaults, EtaMode::Fixed), ref);
-  // compare("db counts x 25/500 MeV, eta buggy", ts.metGeV(&dbMev, EtaMode::Buggy), ref);
-  compare("db counts x 25/500 MeV, eta fixed", ts.metGeV(&dbMev, EtaMode::Fixed), ref);
+  compare("repo defaults (100-1000 MeV), eta buggy", ts.metGeV(&repoDefaults, EtaMode::Buggy), ref);
+  compare("repo defaults (100-1000 MeV)", ts.metGeV(&repoDefaults, EtaMode::Fixed), ref);
+  compare("db counts x 25/500 MeV, eta buggy", ts.metGeV(&dbMev, EtaMode::Buggy), ref);
+  compare("db counts x 25/500 MeV", ts.metGeV(&dbMev, EtaMode::Fixed), ref);
   return 0;
 }
