@@ -18,6 +18,7 @@
 //   3. diff vs ActualMu: same
 //   4. ratio MET(replica) / MET(jFEX_MET) vs MET(jFEX_MET): profiles of both modes
 //   5. distribution of diff, both modes (normalised to the number of events)
+//   6. diff vs (replica + jFEX_MET) / 2, with median and sigma68 (robust width) in the legend
 //
 // Needs JFexPuReplica.h (from replica_cpp or scan_cpp) in the same directory, or in a directory
 // added with gSystem->AddIncludePath("-I/path") before loading the macro.
@@ -63,7 +64,7 @@
 #include "AtlasUtils.C"
 #include "AtlasStyle.C"
 
-#include "JFexPuReplica.h"
+#include "../JFexPuReplica.h"
 
 namespace closure_diff_ns {
 
@@ -141,8 +142,9 @@ void plotScatter(const Sample& s, const std::string& outdir) {
     h->Fill(std::min<double>(s.ref[i], kMetMax - 1e-3), std::min<double>(m.met[i], kMetMax - 1e-3));
   if (!s.ref.empty()) h->Scale(1.0 / s.ref.size());
   h->GetZaxis()->SetTitle("Fraction of events");
+  h->GetZaxis()->SetTitleOffset(1.5);
   TCanvas* c = new TCanvas("c_scatter", "scatter", 900, 750);
-  c->SetRightMargin(0.15);
+  c->SetRightMargin(0.18);
   c->SetLogz();
   h->Draw("COLZ");
   TLine* l = new TLine(0., 0., kMetMax, kMetMax);
@@ -173,8 +175,9 @@ void plotDiffVs(const Sample& s, const std::string& outdir, bool vsMu) {
   }
   if (!s.ref.empty()) h->Scale(1.0 / s.ref.size());
   h->GetZaxis()->SetTitle("Fraction of events");
+  h->GetZaxis()->SetTitleOffset(1.5);
   TCanvas* c = new TCanvas(vsMu ? "c_dmu" : "c_dmet", "diff", 900, 750);
-  c->SetRightMargin(0.15);
+  c->SetRightMargin(0.18);
   c->SetLogz();
   h->Draw("COLZ");
   // profiles of all the modes on top, with a linear fit
@@ -229,10 +232,10 @@ void plotRatio(const Sample& s, const std::string& outdir) {
 
 void plotDiffDist(const Sample& s, const std::string& outdir) {
   TCanvas* c = new TCanvas("c_dist", "diff distribution", 900, 750);
-  TLegend* leg = new TLegend(0.58, 0.62, 0.93, 0.62 + 0.07 * s.modes.size());
+  TLegend* leg = new TLegend(0.42, 0.62, 0.93, 0.62 + 0.07 * s.modes.size());
   leg->SetBorderSize(0);
   leg->SetFillStyle(0);
-  leg->SetTextSize(0.028);
+  leg->SetTextSize(0.026);
   double ymax = 0.;
   std::vector<TH1D*> hs;
   for (size_t k = 0; k < s.modes.size(); ++k) {
@@ -262,6 +265,58 @@ void plotDiffDist(const Sample& s, const std::string& outdir) {
   leg->Draw();
   drawLabels();
   save(c, outdir, "5_diff_distribution");
+}
+
+// diff vs the average of the two MET values, (replica + jFEX_MET) / 2.
+// Binning in the hardware MET alone gives a negative slope even for an unbiased but noisy
+// replica (regression to the mean, MET >= 0). The average treats both values symmetrically,
+// so a slope seen here is a real bias. Also shows the robust summary: median and the core width.
+void plotDiffVsAverage(const Sample& s, const std::string& outdir) {
+  TCanvas* c = new TCanvas("c_davg", "diff vs average", 900, 750);
+  TH1D* frame = new TH1D("frame_davg", ";(E_{T}^{miss} replica + jFEX_MET) / 2 [GeV];<E_{T}^{miss} replica - jFEX_MET> [GeV]", 10, 0., kMetMax);
+  frame->SetMinimum(-10.);
+  frame->SetMaximum(10.);
+  frame->Draw("AXIS");
+  TLegend* leg = new TLegend(0.40, 0.17, 0.85, 0.17 + 0.06 * s.modes.size());
+  leg->SetBorderSize(0);
+  leg->SetFillStyle(0);
+  leg->SetTextSize(0.028);
+  for (size_t k = 0; k < s.modes.size(); ++k) {
+    const Mode& m = s.modes[k];
+    TProfile* p = new TProfile(("p_davg_" + std::to_string(k)).c_str(), "", kProfMetBins, 0., kMetMax);
+    std::vector<double> d;
+    for (size_t i = 0; i < s.ref.size(); ++i) {
+      const double diff = m.met[i] - s.ref[i];
+      p->Fill(0.5 * (m.met[i] + s.ref[i]), diff);
+      d.push_back(diff);
+    }
+    p->SetLineColor(m.color);
+    p->SetMarkerColor(m.color);
+    p->SetMarkerStyle(20);
+    p->SetMarkerSize(0.9);
+    TF1* f = new TF1(("f_davg_" + std::to_string(k)).c_str(), "pol1", 0., kMetMax);
+    f->SetLineColor(m.color);
+    f->SetLineStyle(2);
+    p->Fit(f, "Q0");
+    p->Draw("SAME E1");
+    f->Draw("SAME");
+    // robust numbers: median and half of the 16%-84% interval of diff
+    std::sort(d.begin(), d.end());
+    const double med = d[d.size() / 2];
+    const double sig = 0.5 * (d[static_cast<size_t>(0.84 * d.size())] - d[static_cast<size_t>(0.16 * d.size())]);
+    char buf[220];
+    std::snprintf(buf, sizeof(buf), "%s: %.2f %+.3f x, median %.2f, #sigma_{68} %.2f GeV", m.name.c_str(), f->GetParameter(0),
+                  f->GetParameter(1), med, sig);
+    leg->AddEntry(p, buf, "lp");
+    std::printf("diff vs average, %-12s offset %.3f, slope %+.4f, median %.3f GeV, sigma68 %.3f GeV\n", m.name.c_str(),
+                f->GetParameter(0), f->GetParameter(1), med, sig);
+  }
+  leg->Draw();
+  TLine* l0 = new TLine(0., 0., kMetMax, 0.);
+  l0->SetLineStyle(3);
+  l0->Draw();
+  drawLabels();
+  save(c, outdir, "6_diff_vs_average");
 }
 
 }  // namespace closure_diff_ns
@@ -364,5 +419,6 @@ void closure_diff(const char* filename, const char* weightsPath, const char* out
   plotDiffVs(s, outdir, true);
   plotRatio(s, outdir);
   plotDiffDist(s, outdir);
+  plotDiffVsAverage(s, outdir);
   std::cout << "Plots written in " << outdir << std::endl;
 }
