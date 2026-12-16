@@ -66,8 +66,11 @@ const int kMetBins = 100;      // 2 GeV per bin
 const std::vector<double> kThresholds = {30.0, 50.0, 80.0};
 
 // mu slices for the distributions: [lo, hi)
+// const std::vector<std::pair<double, double> > kSlices = {
+//     {80.0, 100.0}, {100.0, 120.0}, {120.0, 140.0}, {140.0, 160.0}};
+
 const std::vector<std::pair<double, double> > kSlices = {
-    {80.0, 100.0}, {100.0, 120.0}, {120.0, 140.0}, {140.0, 160.0}};
+    {40.0, 50.0}, {50.0, 60.0}, {60.0, 70.0}, {70.0, 80.0}};
 
 const int kColors[] = {kBlack, kRed + 1, kBlue + 1, kGreen + 2, kOrange + 1, kMagenta + 1};
 
