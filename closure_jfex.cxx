@@ -17,7 +17,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
-#include <fstream>
+
 #include "TFile.h"
 #include "TTree.h"
 #include "TTreeReader.h"
@@ -148,8 +148,22 @@ int main(int argc, char** argv) {
   const jfexpu::Params repoDefaults = jfexpu::defaultParamsMeV();
   const jfexpu::Params dbMev = jfexpu::dbCountsToMeV(jfexpu::dbCounts());
   compare("repo defaults (100-1000 MeV), eta buggy", ts.metGeV(&repoDefaults, EtaMode::Buggy), ref);
-  compare("repo defaults (100-1000 MeV)", ts.metGeV(&repoDefaults, EtaMode::Fixed), ref);
+  compare("repo defaults (100-1000 MeV), eta fixed", ts.metGeV(&repoDefaults, EtaMode::Fixed), ref);
   compare("db counts x 25/500 MeV, eta buggy", ts.metGeV(&dbMev, EtaMode::Buggy), ref);
-  compare("db counts x 25/500 MeV", ts.metGeV(&dbMev, EtaMode::Fixed), ref);
+  compare("db counts x 25/500 MeV, eta fixed", ts.metGeV(&dbMev, EtaMode::Fixed), ref);
+  // second possible defect of the original: float absEta = abs(tower->eta()) may be the int abs
+  using jfexpu::RegionMode;
+  compare("db counts, eta buggy, int abs region", ts.metGeV(&dbMev, EtaMode::Buggy, RegionMode::IntAbs), ref);
+  compare("db counts, eta fixed, int abs region", ts.metGeV(&dbMev, EtaMode::Fixed, RegionMode::IntAbs), ref);
+  // thresholds printed by the job that produced the sample: EM 20/80 (not 16/80 as in the test coolinit)
+  // and a separate HadHec pair 16/36, whose use by the original code is unknown (see HecMode)
+  using jfexpu::HecMode;
+  const jfexpu::Params runMev = jfexpu::dbCountsToMeV(jfexpu::runCounts());
+  const char* hecName[3] = {"hec like HadLar", "hec overlap 1.5-1.6 uses HadHec", "all hec uses HadHec"};
+  const HecMode hecModes[3] = {HecMode::None, HecMode::Overlap, HecMode::All};
+  for (int k = 0; k < 3; ++k) {
+    compare(std::string("run counts, ") + hecName[k] + ", eta buggy", ts.metGeV(&runMev, EtaMode::Buggy, RegionMode::Float, hecModes[k]), ref);
+    compare(std::string("run counts, ") + hecName[k] + ", eta fixed", ts.metGeV(&runMev, EtaMode::Fixed, RegionMode::Float, hecModes[k]), ref);
+  }
   return 0;
 }

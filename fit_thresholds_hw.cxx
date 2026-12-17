@@ -23,8 +23,12 @@
 //   --weights W         weight file (required)
 //   --max-events N      number of entries read (default 2000, <= 0: all)
 //   --eta-mode M        buggy (default) or fixed
-//   --start LIST        8 comma separated counts: low Em, low HadTrex, low HadLar, low Fcal,
-//                       high Em, high HadTrex, high HadLar, high Fcal (default: DB values)
+//   --region-mode R     float (default) or intabs: abs(float eta) in getTowerRegion taken as int abs
+//   --hec-mode H        none (default), overlap or all: which HEC towers use the HadHecOverlap pair (see JFexPuReplica.h);
+//                       the pair is fitted only when the mode is not none
+//   --no-fit            only evaluate the start values (no descent)
+//   --start LIST        8 (or 10, with lowHec highHec) comma separated counts: low Em, low HadTrex, low HadLar, low Fcal,
+//                       high Em, high HadTrex, high HadLar, high Fcal (default: the values printed by the job that made the sample, EM 20/80 ...)
 //   --out-csv F         history of the accepted steps
 #include <algorithm>
 #include <array>
@@ -47,9 +51,9 @@
 
 namespace {
 
-using Counts = std::array<int, 8>;  // low[4], high[4], group order: Em, HadTrex, HadLar, Fcal
+using Counts = std::array<int, 10>;  // low[4], high[4], group order: Em, HadTrex, HadLar, Fcal; then lowHec, highHec
 
-const char* kNames[8] = {"lowEm", "lowHadTrex", "lowHadLar", "lowFcal", "highEm", "highHadTrex", "highHadLar", "highFcal"};
+const char* kNames[10] = {"lowEm", "lowHadTrex", "lowHadLar", "lowFcal", "highEm", "highHadTrex", "highHadLar", "highFcal", "lowHec", "highHec"};
 
 jfexpu::Params toMev(const Counts& c) {
   jfexpu::Params counts{};
@@ -58,6 +62,8 @@ jfexpu::Params toMev(const Counts& c) {
     counts.high[g] = c[4 + g];
   }
   counts.puNc = 0;
+  counts.hecLow = c[8];
+  counts.hecHigh = c[9];
   return jfexpu::dbCountsToMeV(counts);  // 25 MeV per count (LAr), 500 MeV per count (Tile)
 }
 
@@ -66,13 +72,14 @@ bool valid(const Counts& c) {
     if (c[g] < 0) return false;
     if (c[4 + g] <= c[g]) return false;
   }
+  if (c[8] < 0 || c[9] <= c[8]) return false;
   return true;
 }
 
 std::string toString(const Counts& c) {
   std::ostringstream os;
   os << "low[" << c[0] << "," << c[1] << "," << c[2] << "," << c[3] << "] high[" << c[4] << "," << c[5] << "," << c[6]
-     << "," << c[7] << "]";
+     << "," << c[7] << "] hec[" << c[8] << "," << c[9] << "]";
   return os.str();
 }
 
@@ -127,16 +134,28 @@ int main(int argc, char** argv) {
     return 1;
   }
   const std::string file = argv[1];
-  std::string treeName = "MetTree", prefix = "jTower", weightsPath, etaModeStr = "buggy", csvPath, startStr;
+  std::string treeName = "MetTree", prefix = "jTower", weightsPath, etaModeStr = "buggy", regionModeStr = "float", hecModeStr = "none", csvPath, startStr;
+  bool noFit = false;
   long maxEvents = 2000;
-  for (int i = 2; i + 1 < argc; i += 2) {
+  for (int i = 2; i < argc; i += 2) {
     const std::string key = argv[i];
+    if (key == "--no-fit") {
+      noFit = true;
+      i -= 1;  // flag without value
+      continue;
+    }
+    if (i + 1 >= argc) {
+      std::cerr << "missing value for " << key << "\n";
+      return 1;
+    }
     const std::string val = argv[i + 1];
     if (key == "--tree") treeName = val;
     else if (key == "--prefix") prefix = val;
     else if (key == "--weights") weightsPath = val;
     else if (key == "--max-events") maxEvents = std::atol(val.c_str());
     else if (key == "--eta-mode") etaModeStr = val;
+    else if (key == "--region-mode") regionModeStr = val;
+    else if (key == "--hec-mode") hecModeStr = val;
     else if (key == "--start") startStr = val;
     else if (key == "--out-csv") csvPath = val;
     else {
@@ -152,23 +171,38 @@ int main(int argc, char** argv) {
     std::cerr << "--eta-mode must be buggy or fixed\n";
     return 1;
   }
+  if (regionModeStr != "float" && regionModeStr != "intabs") {
+    std::cerr << "--region-mode must be float or intabs\n";
+    return 1;
+  }
+  if (hecModeStr != "none" && hecModeStr != "overlap" && hecModeStr != "all") {
+    std::cerr << "--hec-mode must be none, overlap or all\n";
+    return 1;
+  }
+  const jfexpu::HecMode hmode = (hecModeStr == "overlap") ? jfexpu::HecMode::Overlap
+                                : (hecModeStr == "all")   ? jfexpu::HecMode::All
+                                                          : jfexpu::HecMode::None;
+  const int nFree = (hmode == jfexpu::HecMode::None) ? 8 : 10;  // the Hec pair is only fitted when it is used
   const jfexpu::EtaMode mode = (etaModeStr == "buggy") ? jfexpu::EtaMode::Buggy : jfexpu::EtaMode::Fixed;
+  const jfexpu::RegionMode rmode = (regionModeStr == "intabs") ? jfexpu::RegionMode::IntAbs : jfexpu::RegionMode::Float;
 
   Counts start;
   {
-    const jfexpu::Params db = jfexpu::dbCounts();
+    const jfexpu::Params db = jfexpu::runCounts();  // values printed by the job that made the sample
     for (int g = 0; g < 4; ++g) {
       start[g] = db.low[g];
       start[4 + g] = db.high[g];
     }
+    start[8] = db.hecLow;
+    start[9] = db.hecHigh;
   }
   if (!startStr.empty()) {
     const std::vector<int> v = parseList(startStr);
-    if (v.size() != 8) {
-      std::cerr << "--start needs 8 comma separated integers\n";
+    if (v.size() != 8 && v.size() != 10) {
+      std::cerr << "--start needs 8 (or 10 with the Hec pair) comma separated integers\n";
       return 1;
     }
-    for (int k = 0; k < 8; ++k) start[k] = v[k];
+    for (std::size_t k = 0; k < v.size(); ++k) start[k] = v[k];
   }
   if (!valid(start)) {
     std::cerr << "invalid start counts (need 0 <= low < high for each group)\n";
@@ -225,6 +259,7 @@ int main(int argc, char** argv) {
   }
   if (tsTrain.nMissingWeights())
     std::printf("warning: %zu towers without weight (weight 0 used)\n", tsTrain.nMissingWeights());
+  std::printf("region mode: %s, hec mode: %s, no-fit: %s\n", regionModeStr.c_str(), hecModeStr.c_str(), noFit ? "yes" : "no");
   std::printf("eta mode: %s, objective: sigma68 + 2 |median| (GeV), reference: jFEX_MET\n", etaModeStr.c_str());
 
   std::map<Counts, Stats> cache;
@@ -233,21 +268,21 @@ int main(int argc, char** argv) {
     auto it = cache.find(c);
     if (it != cache.end()) return it->second;
     const jfexpu::Params p = toMev(c);
-    Stats s = computeStats(tsTrain.metGeV(&p, mode), refTrain);
+    Stats s = computeStats(tsTrain.metGeV(&p, mode, rmode, hmode), refTrain);
     cache[c] = s;
     ++nEval;
     return s;
   };
   auto evalValid = [&](const Counts& c) -> Stats {
     const jfexpu::Params p = toMev(c);
-    return computeStats(tsValid.metGeV(&p, mode), refValid);
+    return computeStats(tsValid.metGeV(&p, mode, rmode, hmode), refValid);
   };
 
   std::ofstream csv;
   if (!csvPath.empty()) {
     csv.open(csvPath);
     csv << "step,iteration,parameter,";
-    for (int k = 0; k < 8; ++k) csv << kNames[k] << (k < 7 ? "," : ",");
+    for (int k = 0; k < 10; ++k) csv << kNames[k] << ",";
     csv << "median,sigma68,objective\n";
   }
 
@@ -258,7 +293,7 @@ int main(int argc, char** argv) {
   printStats("validation", evalValid(cur));
   if (csv.is_open()) {
     csv << "0,0,start,";
-    for (int k = 0; k < 8; ++k) csv << cur[k] << ",";
+    for (int k = 0; k < 10; ++k) csv << cur[k] << ",";
     csv << curS.median << "," << curS.sigma68 << "," << curS.objective << "\n";
   }
 
@@ -267,10 +302,10 @@ int main(int argc, char** argv) {
   const Counts startCounts = cur;
 
   int iteration = 0;
-  for (int step = 4; step >= 1; step /= 2) {
+  for (int step = 4; step >= 1 && !noFit; step /= 2) {
     for (int sweep = 0; sweep < 20; ++sweep) {
       bool improved = false;
-      for (int k = 0; k < 8; ++k) {
+      for (int k = 0; k < nFree; ++k) {
         const bool isTile = (k == 1 || k == 5);
         const int sk = isTile ? 1 : step;
         Counts bestC = cur;
@@ -294,7 +329,7 @@ int main(int argc, char** argv) {
                       toString(cur).c_str(), curS.objective, curS.sigma68, curS.median);
           if (csv.is_open()) {
             csv << step << "," << iteration << "," << kNames[k] << ",";
-            for (int j = 0; j < 8; ++j) csv << cur[j] << ",";
+            for (int j = 0; j < 10; ++j) csv << cur[j] << ",";
             csv << curS.median << "," << curS.sigma68 << "," << curS.objective << "\n";
           }
         }
@@ -315,7 +350,7 @@ int main(int argc, char** argv) {
   // sensitivity: shift each parameter alone around the best point
   std::printf("\nsensitivity (objective on train when one parameter is shifted, others at best)\n");
   std::printf("%-12s %7s %7s %7s %7s %7s\n", "parameter", "-2", "-1", "best", "+1", "+2");
-  for (int k = 0; k < 8; ++k) {
+  for (int k = 0; k < nFree; ++k) {
     std::printf("%-12s", kNames[k]);
     for (int d = -2; d <= 2; ++d) {
       Counts c = cur;
@@ -331,6 +366,8 @@ int main(int argc, char** argv) {
   const char* groups[4] = {"Em", "HadTrex", "HadLar", "Fcal"};
   for (int g = 0; g < 4; ++g)
     std::printf("  PileUpThresholdLow%s = %d    PileUpThresholdHigh%s = %d\n", groups[g], cur[g], groups[g], cur[4 + g]);
+  if (hmode != jfexpu::HecMode::None)
+    std::printf("  PileUpThresholdLowHadHecOverlap = %d    PileUpThresholdHighHadHecOverlap = %d\n", cur[8], cur[9]);
   std::printf("\nreading: if the validation sigma68 is much better than the start and the values stay close to the\n"
               "DB ones, the coolinit used here is not exactly the one of the run. If sigma68 stays at ~3 GeV, the\n"
               "residual does not come from these 8 thresholds (weights, noise cut, algorithm details).\n");

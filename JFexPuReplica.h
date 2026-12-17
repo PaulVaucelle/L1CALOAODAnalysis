@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <unordered_map>
@@ -48,20 +49,44 @@ constexpr double kPi = 3.14159265358979323846;
 // jFEXPileUpTool.cxx line 65 (truncation toward zero).
 enum class EtaMode { Fixed, Buggy };
 
+// Region of the hadronic towers (jFEXPileUpTool::getTowerRegion). The original code writes
+//   float absEta = abs(tower->eta());
+// with an unqualified abs. Depending on the headers included in that file this is either the
+// float overload (Float: true |eta|) or the C function int abs(int) (IntAbs: |eta| truncated to
+// an integer before the comparisons, so HAD2 never exists and 1 <= |eta| < 2 gives HAD1).
+// It can only be settled by a test in Athena or by the closure test.
+enum class RegionMode { Float, IntAbs };
+
 // thresholds per group (em, had_trex, had_lar, fcal) and floor puNC
 struct Params {
   int low[4];
   int high[4];
   int puNc;
+  // fifth pair of thresholds: PileUpThresholdLow/HighHadHecOverlap of the coolinit. Only used when
+  // HecMode is not None (see below). Same units as the others.
+  int hecLow = 0;
+  int hecHigh = 0;
 };
+
+// Which HEC towers use the HadHecOverlap thresholds instead of the HadLar ones.
+// The repo copy of jFEXPileUpTool has the property puThldLowHadHecOverlap but never uses it (every HEC
+// tower uses HadLar). The Athena job prints a separate "HadHec" pair, so the Athena version probably
+// uses it for some HEC towers. Which ones is NOT known: None = like the repo copy,
+// Overlap = HEC towers of the overlap region 1.5 <= |eta| < 1.6 (HAD2), All = every HEC tower.
+enum class HecMode { None, Overlap, All };
 
 // defaults of jFEXPileUpTool.h, in MeV
 inline Params defaultParamsMeV() { return Params{{100, 100, 100, 100}, {1000, 1000, 1000, 1000}, 0}; }
 
 // values of the JfexSystemSettings folder (coolinit), in firmware counts
-inline Params dbCounts() { return Params{{16, 0, 20, 22}, {80, 3, 64, 80}, 0}; }
+inline Params dbCounts() { return Params{{16, 0, 20, 22}, {80, 3, 64, 80}, 0, 16, 36}; }
 
-// ASSUMPTION (not verified in L1CaloFEXSim): LAr like groups are 25 MeV per
+// values printed by the jFEXMet job that produced the sample (Paulo, 16 December 2026), in counts:
+// EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80.
+// (dbCounts above is the test coolinit, which has EM 16/80.)
+inline Params runCounts() { return Params{{20, 0, 20, 22}, {80, 3, 64, 80}, 0, 16, 36}; }
+
+// Confirmed by Paulo (December 2026): LAr like groups are 25 MeV per
 // count, Tile is 500 MeV per count (as in jFEXMet.cxx for the tower Et).
 inline Params dbCountsToMeV(const Params& db, int larMevPerCount = 25, int tileMevPerCount = 500) {
   Params out = db;
@@ -70,6 +95,8 @@ inline Params dbCountsToMeV(const Params& db, int larMevPerCount = 25, int tileM
     out.low[g] = db.low[g] * scale;
     out.high[g] = db.high[g] * scale;
   }
+  out.hecLow = db.hecLow * larMevPerCount;
+  out.hecHigh = db.hecHigh * larMevPerCount;
   return out;
 }
 
@@ -134,7 +161,7 @@ inline unsigned char zoneMask(int zone) {
 struct Tower {
   int etMeV;  // int in the original
   float w;
-  unsigned char region, group, half, module, counted, maskFixed, maskBuggy;
+  unsigned char region, regionIntAbs, group, half, module, counted, maskFixed, maskBuggy;
   double cosPhi, sinPhi;
 };
 
@@ -169,6 +196,15 @@ class TowerSet {
       t.region = HAD2;
     } else {
       t.region = HAD3;
+    }
+    // same with absEta = int abs(int(eta)), see RegionMode
+    if (src == BARREL || src == EMEC) {
+      t.regionIntAbs = EM;
+    } else if (src == FCAL1 || src == FCAL2 || src == FCAL3) {
+      t.regionIntAbs = FCAL;
+    } else {
+      const int absInt = std::abs(static_cast<int>(eta));
+      t.regionIntAbs = (absInt < 1.5) ? HAD1 : (absInt < 1.6) ? HAD2 : HAD3;
     }
 
     // threshold group
@@ -216,16 +252,19 @@ class TowerSet {
   std::size_t nMissingWeights() const { return m_nMissingWeights; }
 
   // MET per event in GeV. params == nullptr means no correction at all.
-  std::vector<double> metGeV(const Params* params, EtaMode mode) const {
+  std::vector<double> metGeV(const Params* params, EtaMode mode, RegionMode rmode = RegionMode::Float,
+                             HecMode hmode = HecMode::None) const {
     std::vector<double> out(nEvents());
     for (std::size_t i = 0; i < nEvents(); ++i) {
-      out[i] = eventMetGeV(m_evBegin[i], m_evBegin[i + 1], params, mode);
+      out[i] = eventMetGeV(m_evBegin[i], m_evBegin[i + 1], params, mode, rmode, hmode);
     }
     return out;
   }
 
  private:
-  double eventMetGeV(std::size_t b, std::size_t e, const Params* p, EtaMode mode) const {
+  static int regionOf(const Tower& t, RegionMode rmode) { return rmode == RegionMode::IntAbs ? t.regionIntAbs : t.region; }
+
+  double eventMetGeV(std::size_t b, std::size_t e, const Params* p, EtaMode mode, RegionMode rmode, HecMode hmode) const {
     float rhos[kBlocks][kRegions];
     float counts[kBlocks][kRegions];
     for (int i = 0; i < kBlocks; ++i) {
@@ -239,16 +278,22 @@ class TowerSet {
       // jFEXPileUpTool::setupEvent
       for (std::size_t k = b; k < e; ++k) {
         const Tower& t = m_towers[k];
-        const float lower = static_cast<float>(p->low[t.group]);
-        const float upper = static_cast<float>(p->high[t.group]);
+        float lower = static_cast<float>(p->low[t.group]);
+        float upper = static_cast<float>(p->high[t.group]);
+        // t.group == G_HAD_LAR identifies the HEC towers (the Tile ones are G_HAD_TREX)
+        if (t.group == G_HAD_LAR && hmode != HecMode::None &&
+            (hmode == HecMode::All || regionOf(t, rmode) == HAD2)) {
+          lower = static_cast<float>(p->hecLow);
+          upper = static_cast<float>(p->hecHigh);
+        }
         const float ratio = static_cast<float>(t.etMeV) / t.w;  // inf or nan if w == 0
         if (ratio > lower && ratio < upper) {
           const unsigned char mask = (mode == EtaMode::Buggy) ? t.maskBuggy : t.maskFixed;
           for (int m = 0; m < kModules; ++m) {
             if ((mask >> m) & 1) {
               const int block = t.half + 2 * m;
-              rhos[block][t.region] += ratio;
-              counts[block][t.region] += 1.f;
+              rhos[block][regionOf(t, rmode)] += ratio;
+              counts[block][regionOf(t, rmode)] += 1.f;
             }
           }
         }
@@ -268,7 +313,7 @@ class TowerSet {
       const Tower& t = m_towers[k];
       int etOut;
       if (p) {
-        float corr = static_cast<float>(t.etMeV) - rhos[2 * t.module + t.half][t.region] * t.w;
+        float corr = static_cast<float>(t.etMeV) - rhos[2 * t.module + t.half][regionOf(t, rmode)] * t.w;
         if (corr < static_cast<float>(p->puNc)) corr = 0.f;
         etOut = static_cast<int>(corr);  // float to int, truncation toward zero
       } else {
