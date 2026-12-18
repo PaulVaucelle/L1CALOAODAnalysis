@@ -165,7 +165,5 @@ int main(int argc, char** argv) {
     compare(std::string("run counts, ") + hecName[k] + ", eta buggy", ts.metGeV(&runMev, EtaMode::Buggy, RegionMode::Float, hecModes[k]), ref);
     compare(std::string("run counts, ") + hecName[k] + ", eta fixed", ts.metGeV(&runMev, EtaMode::Fixed, RegionMode::Float, hecModes[k]), ref);
   }
-  f->Close(); 
-  delete f;  
   return 0;
 }

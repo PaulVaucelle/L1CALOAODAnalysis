@@ -161,6 +161,11 @@ inline unsigned char zoneMask(int zone) {
 struct Tower {
   int etMeV;  // int in the original
   float w;
+  // firmware (jFEXPileupAndNoise) fixed point quantities, see metGeVFw
+  int cnt;    // Et in counts: etMeV/500 for Tile, etMeV/25 otherwise
+  int gran;   // MeV per count
+  int area;   // PileUpWeight   = round(w*2048)  (pu_Area = 11)
+  int areaInv;  // InverseWeight = round(64/w)    (pu_AreaINV = 6), 0 if w == 0
   unsigned char region, regionIntAbs, group, half, module, counted, maskFixed, maskBuggy;
   double cosPhi, sinPhi;
 };
@@ -180,6 +185,10 @@ class TowerSet {
     bool found = false;
     t.w = weights.get(id, src, &found);
     if (!found) ++m_nMissingWeights;
+    t.gran = (src == TILE) ? 500 : 25;
+    t.cnt = etMeV / t.gran;
+    t.area = static_cast<int>(std::lround(static_cast<double>(t.w) * 2048.0));
+    t.areaInv = (t.w > 0.f) ? static_cast<int>(std::lround(64.0 / static_cast<double>(t.w))) : 0;
 
     const double e = eta;    // float promoted to double, like the original comparisons
     const double ph = phi;
@@ -261,7 +270,84 @@ class TowerSet {
     return out;
   }
 
+  // Firmware like arithmetic (jFEXPileupAndNoise::CalculatePileup / SubtractPileup, constants of
+  // FEXAlgoSpaceDefs.h: pu_AreaINV = 6, pu_Area = 11, pu_rhoLUT = 20).
+  // params are in COUNTS here (25 MeV LAr, 500 MeV Tile), exactly the values of the coolinit;
+  // the HEC overlap region (HAD2, HEC towers only) always uses hecLow/hecHigh as in the firmware code.
+  // The grouping of towers into rho blocks (module x phi half, eta zone masks) is still the one of
+  // the repo tool: only the arithmetic changes, not the FPGA algorithm space.
+  // params == nullptr means no correction at all.
+  std::vector<double> metGeVFw(const Params* params, EtaMode mode, RegionMode rmode = RegionMode::Float) const {
+    std::vector<double> out(nEvents());
+    for (std::size_t i = 0; i < nEvents(); ++i) {
+      out[i] = eventMetGeVFw(m_evBegin[i], m_evBegin[i + 1], params, mode, rmode);
+    }
+    return out;
+  }
+
  private:
+  static int rhoDivLut(long long n) {
+    const long long one = 1LL << 20;
+    if (n == 1) return static_cast<int>(one - 1);
+    return static_cast<int>((1.0 / static_cast<double>(n)) * static_cast<double>(one));
+  }
+
+  double eventMetGeVFw(std::size_t b, std::size_t e, const Params* p, EtaMode mode, RegionMode rmode) const {
+    long long sum[kBlocks][kRegions];
+    long long cntN[kBlocks][kRegions];
+    long long rho[kBlocks][kRegions];
+    for (int i = 0; i < kBlocks; ++i) {
+      for (int j = 0; j < kRegions; ++j) {
+        sum[i][j] = 0;
+        cntN[i][j] = 0;
+        rho[i][j] = 0;
+      }
+    }
+    if (p) {
+      for (std::size_t k = b; k < e; ++k) {
+        const Tower& t = m_towers[k];
+        int lower = p->low[t.group];
+        int upper = p->high[t.group];
+        if (t.group == G_HAD_LAR && regionOf(t, rmode) == HAD2) {
+          lower = p->hecLow;
+          upper = p->hecHigh;
+        }
+        const int v = (t.cnt * t.areaInv) / (1 << 6);
+        if (v > lower && v < upper) {
+          const unsigned char mask = (mode == EtaMode::Buggy) ? t.maskBuggy : t.maskFixed;
+          for (int m = 0; m < kModules; ++m) {
+            if ((mask >> m) & 1) {
+              const int block = t.half + 2 * m;
+              sum[block][regionOf(t, rmode)] += v;
+              cntN[block][regionOf(t, rmode)] += 1;
+            }
+          }
+        }
+      }
+      for (int i = 0; i < kBlocks; ++i) {
+        for (int j = 0; j < kRegions; ++j) {
+          rho[i][j] = (cntN[i][j] > 0) ? (sum[i][j] * rhoDivLut(cntN[i][j])) / (1LL << 20) : 0;
+        }
+      }
+    }
+    double ex = 0.;
+    double ey = 0.;
+    for (std::size_t k = b; k < e; ++k) {
+      const Tower& t = m_towers[k];
+      long long etOut = t.etMeV;
+      if (p) {
+        const long long sub = ((rho[2 * t.module + t.half][regionOf(t, rmode)] * t.area) / (1LL << 11)) * t.gran;
+        etOut = static_cast<long long>(t.etMeV) - sub;
+        if (etOut <= 0) etOut = 0;  // noise cut (CutMetPU* = 0): values <= cut are zeroed
+      }
+      if (t.counted) {
+        ex += static_cast<double>(etOut) * t.cosPhi;
+        ey += static_cast<double>(etOut) * t.sinPhi;
+      }
+    }
+    return std::sqrt(ex * ex + ey * ey) / 1000.0;
+  }
+
   static int regionOf(const Tower& t, RegionMode rmode) { return rmode == RegionMode::IntAbs ? t.regionIntAbs : t.region; }
 
   double eventMetGeV(std::size_t b, std::size_t e, const Params* p, EtaMode mode, RegionMode rmode, HecMode hmode) const {

@@ -67,6 +67,19 @@ jfexpu::Params toMev(const Counts& c) {
   return jfexpu::dbCountsToMeV(counts);  // 25 MeV per count (LAr), 500 MeV per count (Tile)
 }
 
+// same thresholds but left in counts, for the firmware arithmetic (metGeVFw)
+jfexpu::Params toCounts(const Counts& c) {
+  jfexpu::Params counts;
+  for (int g = 0; g < 4; ++g) {
+    counts.low[g] = c[g];
+    counts.high[g] = c[4 + g];
+  }
+  counts.puNc = 0;
+  counts.hecLow = c[8];
+  counts.hecHigh = c[9];
+  return counts;
+}
+
 bool valid(const Counts& c) {
   for (int g = 0; g < 4; ++g) {
     if (c[g] < 0) return false;
@@ -134,7 +147,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   const std::string file = argv[1];
-  std::string treeName = "MetTree", prefix = "jTower", weightsPath, etaModeStr = "buggy", regionModeStr = "float", hecModeStr = "none", csvPath, startStr;
+  std::string treeName = "MetTree", prefix = "jTower", weightsPath, etaModeStr = "buggy", regionModeStr = "float", hecModeStr = "none", arithStr = "float", csvPath, startStr;
   bool noFit = false;
   long maxEvents = 2000;
   for (int i = 2; i < argc; i += 2) {
@@ -156,6 +169,7 @@ int main(int argc, char** argv) {
     else if (key == "--eta-mode") etaModeStr = val;
     else if (key == "--region-mode") regionModeStr = val;
     else if (key == "--hec-mode") hecModeStr = val;
+    else if (key == "--arith") arithStr = val;  // float (repo tool) or fw (firmware integer arithmetic)
     else if (key == "--start") startStr = val;
     else if (key == "--out-csv") csvPath = val;
     else {
@@ -182,6 +196,7 @@ int main(int argc, char** argv) {
   const jfexpu::HecMode hmode = (hecModeStr == "overlap") ? jfexpu::HecMode::Overlap
                                 : (hecModeStr == "all")   ? jfexpu::HecMode::All
                                                           : jfexpu::HecMode::None;
+  const bool useFw = (arithStr == "fw");
   const int nFree = (hmode == jfexpu::HecMode::None) ? 8 : 10;  // the Hec pair is only fitted when it is used
   const jfexpu::EtaMode mode = (etaModeStr == "buggy") ? jfexpu::EtaMode::Buggy : jfexpu::EtaMode::Fixed;
   const jfexpu::RegionMode rmode = (regionModeStr == "intabs") ? jfexpu::RegionMode::IntAbs : jfexpu::RegionMode::Float;
@@ -267,13 +282,23 @@ int main(int argc, char** argv) {
   auto evalTrain = [&](const Counts& c) -> Stats {
     auto it = cache.find(c);
     if (it != cache.end()) return it->second;
-    const jfexpu::Params p = toMev(c);
-    Stats s = computeStats(tsTrain.metGeV(&p, mode, rmode, hmode), refTrain);
+    Stats s;
+    if (useFw) {
+      const jfexpu::Params p = toCounts(c);
+      s = computeStats(tsTrain.metGeVFw(&p, mode, rmode), refTrain);
+    } else {
+      const jfexpu::Params p = toMev(c);
+      s = computeStats(tsTrain.metGeV(&p, mode, rmode, hmode), refTrain);
+    }
     cache[c] = s;
     ++nEval;
     return s;
   };
   auto evalValid = [&](const Counts& c) -> Stats {
+    if (useFw) {
+      const jfexpu::Params p = toCounts(c);
+      return computeStats(tsValid.metGeVFw(&p, mode, rmode), refValid);
+    }
     const jfexpu::Params p = toMev(c);
     return computeStats(tsValid.metGeV(&p, mode, rmode, hmode), refValid);
   };
