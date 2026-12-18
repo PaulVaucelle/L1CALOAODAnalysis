@@ -1,0 +1,204 @@
+// scan_demo.cxx : unit checks and a full scan on a toy sample, no ROOT needed.
+//
+// Toy detector: 24 eta columns (0.2 wide, |eta| < 2.4) x 32 phi columns, two
+// calo sources per column (0 and 1 for |eta| < 1.5, 2 and 3 above), weights
+// 1.0 / 0.7 / 1.0 / 1.5. Pile-up: exponential energy with a per event lognormal
+// scale plus a 3 percent hard tail. Z events: a 3x3 tower recoil of
+// exponential pT in a random direction on top of the pile-up.
+#include <cassert>
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+
+#include "JFexScan.h"
+
+using namespace jfexpu;
+
+static int g_fail = 0;
+#define CHECK(cond, msg)                                         \
+  do {                                                           \
+    if (!(cond)) {                                               \
+      std::printf("  FAIL: %s  [%s]\n", msg, #cond);             \
+      ++g_fail;                                                  \
+    } else {                                                     \
+      std::printf("  ok  : %s\n", msg);                          \
+    }                                                            \
+  } while (0)
+
+static const int kEta = 24, kPhi = 32;
+static const double kWsrc[4] = {1.0, 0.7, 1.0, 1.5};
+
+static int srcOf(int ieta, int k) {  // k = 0 or 1 -> (0,1) central, (2,3) forward
+  const double eta = -2.3 + 0.2 * ieta;
+  return (std::fabs(eta) < 1.5 ? 0 : 2) + k;
+}
+
+static void makeWeights(Weights& w) {
+  for (int ie = 0; ie < kEta; ++ie)
+    for (int ip = 0; ip < kPhi; ++ip)
+      for (int k = 0; k < 2; ++k) {
+        const int src = srcOf(ie, k);
+        w.set(ie * kPhi + ip, src, static_cast<float>(kWsrc[src]));
+      }
+}
+
+static void fillEvent(Sample& s, const Weights& w, std::mt19937& rng, double zPt, double zEta,
+                      double zPhi) {
+  std::exponential_distribution<double> ex(1.0);
+  std::normal_distribution<double> gauss(0.0, 0.35);
+  std::uniform_real_distribution<double> uni(0.0, 1.0);
+  const double scale = std::exp(gauss(rng));  // per event pile-up scale
+  const int cEta = static_cast<int>((zEta + 2.4) / 0.2);
+  const int cPhi = static_cast<int>((zPhi + kPi) / (2 * kPi / kPhi));
+  for (int ie = 0; ie < kEta; ++ie) {
+    const float eta = static_cast<float>(-2.3 + 0.2 * ie);
+    for (int ip = 0; ip < kPhi; ++ip) {
+      const float phi = static_cast<float>(-kPi + (ip + 0.5) * 2 * kPi / kPhi);
+      for (int k = 0; k < 2; ++k) {
+        const int src = srcOf(ie, k);
+        double base = (k == 0 ? 400.0 : 500.0) * scale * ex(rng);  // MeV, "Et/w"-like
+        if (uni(rng) < 0.03) base += 4000.0 * ex(rng);              // hard tail
+        double et = base * kWsrc[src];
+        if (zPt > 0 && k == 0 && std::abs(ie - cEta) <= 1) {
+          int dp = std::abs(ip - cPhi);
+          dp = std::min(dp, kPhi - dp);
+          if (dp <= 1) et += zPt * 1000.0 / 9.0;
+        }
+        s.ts.addTower(static_cast<int>(et), eta, phi, src, ie * kPhi + ip, w);
+      }
+    }
+  }
+  s.ts.endEvent();
+}
+
+static Sample makeZb(const Weights& w, int n, unsigned seed) {
+  Sample s;
+  std::mt19937 rng(seed);
+  for (int i = 0; i < n; ++i) {
+    fillEvent(s, w, rng, 0.0, 0.0, 0.0);
+    s.ptGeV.push_back(-1.0);
+  }
+  return s;
+}
+
+static Sample makeZ(const Weights& w, int n, unsigned seed) {
+  Sample s;
+  std::mt19937 rng(seed);
+  std::exponential_distribution<double> ex(1.0);
+  std::uniform_real_distribution<double> uni(0.0, 1.0);
+  for (int i = 0; i < n; ++i) {
+    const double pt = 8.0 + 35.0 * ex(rng);
+    const double eta = -1.6 + 3.2 * uni(rng);
+    const double phi = -kPi + 2 * kPi * uni(rng) * 0.999;
+    fillEvent(s, w, rng, pt, eta, phi);
+    s.ptGeV.push_back(pt);
+  }
+  return s;
+}
+
+int main() {
+  std::printf("== unit checks ==\n");
+  {
+    std::vector<double> v;
+    for (int i = 0; i < 100; ++i) v.push_back(i);
+    const double T = thresholdForFraction(v, 0.10);
+    CHECK(std::fabs(T - 89.0) < 1e-12, "threshold for 10 percent of 0..99 is 89");
+    CHECK(std::fabs(fractionAbove(v, T) - 0.10) < 1e-12, "fraction above that threshold is 0.10");
+    CHECK(thresholdForFraction(v, 1.0) == -1.0, "target 1 gives T=-1 (all pass)");
+    CHECK(fractionAbove(v, thresholdForFraction(v, 0.0)) == 0.0, "target 0 gives no event");
+    std::vector<double> ties(50, 3.0);
+    CHECK(fractionAbove(ties, thresholdForFraction(ties, 0.2)) <= 0.2, "ties never exceed target");
+    std::vector<double> withNan = v;
+    withNan.push_back(std::nan(""));
+    CHECK(std::fabs(fractionAbove(withNan, 89.0) - 0.10) < 1e-12, "NaN entries are ignored");
+    std::vector<double> met = {10, 60, 70, 20, 80, 90};
+    std::vector<double> pt = {40, 40, 40, 50, 50, 5};
+    Eff e = efficiencyWindow(met, pt, 50.0, 30.0, 100.0);
+    CHECK(e.n == 5 && std::fabs(e.eff - 3.0 / 5.0) < 1e-12, "efficiency window counts 3 of 5");
+  }
+
+  std::printf("\n== toy samples ==\n");
+  Weights w;
+  makeWeights(w);
+  Sample zb = makeZb(w, 1600, 11);
+  Sample z = makeZ(w, 1600, 22);
+  std::printf("  ZB events %zu, Z events %zu, towers/event %zu, duplicates %zu, missing w %zu\n",
+              zb.ts.nEvents(), z.ts.nEvents(), zb.ts.nTowers() / zb.ts.nEvents(),
+              zb.ts.nDuplicates() + z.ts.nDuplicates(), zb.ts.nMissingWeights() + z.ts.nMissingWeights());
+  CHECK(zb.ts.nDuplicates() == 0 && zb.ts.nMissingWeights() == 0, "no duplicate or missing weight");
+
+  ScanSetup s;
+  s.fw = false;  // the toy generator works with the float arithmetic and MeV thresholds
+  s.ptLo = 30.0;
+  s.ptHi = 100.0;
+  const double tRef = 45.0;
+  const RefKind ref = RefKind::Db;
+
+  const std::vector<double> refTrain = refMet(zb, ref, s, Split::Train);
+  const double target = fractionAbove(refTrain, tRef);
+  std::printf("  reference %s at T_ref=%.1f -> target fraction %.4f on train ZB\n", refName(ref),
+              tRef, target);
+  CHECK(target > 0.0 && target < 1.0, "target fraction is non trivial");
+
+  {
+    const Params pRef = dbCountsToMeV(runCounts(), s.larMev, s.tileMev);  // same as refMet Db, float arithmetic in the demo
+    Result r = evaluateMatched(&pRef, zb, z, target, s, Split::Train);
+    const double f = fractionAbove(metOf(zb.ts, &pRef, s, 0, false), r.T);
+    CHECK(std::fabs(f - target) < 2.0 / (zb.ts.nEvents() / 2), "matching the reference to itself gives the same rate");
+    CHECK(r.T <= tRef + 1e-9 && r.T > tRef - 1.0, "and T just below T_ref (largest MET value not passing)");
+  }
+
+  std::printf("\n== scan from a deliberately bad start ==\n");
+  Counts start = {2, 0, 2, 2, 6, 1, 6, 6};
+  ScanOutput out = coordinateDescent(start, zb, z, target, s, 30, 4, true);
+  std::printf("  evaluations: %zu, best: %s\n", out.nEval, countsToString(out.best).c_str());
+  CHECK(out.trainRes.eff >= out.history.front().res.eff - 1e-12, "train efficiency did not decrease");
+  bool mono = true;
+  for (std::size_t i = 1; i < out.history.size(); ++i)
+    if (out.history[i].res.eff < out.history[i - 1].res.eff - 1e-12) mono = false;
+  CHECK(mono, "history is monotonic");
+  CHECK(valid(out.best, s), "best set is valid (low < high, bounds)");
+
+  const Validation v = validate(out.best, ref, tRef, zb, z, s, target, true);
+  CHECK(std::fabs(v.rateNewVal - v.rateRefVal) < 0.05, "validation rate of new and ref compatible");
+
+  std::printf("\n== no correction as extra reference point ==\n");
+  {
+    const std::vector<double> m0 = metOf(zb.ts, nullptr, s, 0, false);
+    const double t0 = thresholdForFraction(m0, target);
+    const std::vector<double> mz0 = metOf(z.ts, nullptr, s, 1, false);
+    Eff e0 = efficiencyWindow(mz0, z.ptGeV, t0, s.ptLo, s.ptHi);
+    std::printf("  no correction: T=%.2f GeV, val eff=%.4f +- %.4f\n", t0, e0.eff, e0.err);
+  }
+
+  std::printf("\n== coolinit rewrite ==\n");
+  {
+    const char* inp = "toy_in.coolinit";
+    const char* outp = "toy_out.coolinit";
+    std::ofstream f(inp);
+    f << "<timeStamp>run-lumi</timeStamp>\n"
+      << "sqlite://;schema=./x.db;dbname=CONDBR2\n/TRIGGER/L1Calo/V1/Calibration/JfexSystemSettings\n"
+      << "JfexSystemSettings,0x00c00000,json:blob:{{\"PileUpCorrectionMET\": true, "
+         "\"PileUpThresholdLowEm\": 16, \"PileUpThresholdHighEm\": 80, \"PileUpThresholdLowHadLar\": 20, "
+         "\"PileUpThresholdHighHadLar\": 64, \"PileUpThresholdLowHadHecOverlap\": 16, "
+         "\"PileUpThresholdHighHadHecOverlap\": 36, \"PileUpThresholdLowHadTrex\": 0, "
+         "\"PileUpThresholdHighHadTrex\": 3, \"PileUpThresholdLowFcal\": 22, \"PileUpThresholdHighFcal\": 80}}\n";
+    f.close();
+    Counts c = {1, 2, 3, 4, 50, 60, 70, 99};
+    int n = rewriteCoolinit(inp, outp, c);
+    CHECK(n == 8, "8 keys replaced");
+    std::ifstream g(outp);
+    std::stringstream b;
+    b << g.rdbuf();
+    const std::string t = b.str();
+    CHECK(t.find("\"PileUpThresholdLowEm\": 1,") != std::string::npos, "LowEm = 1");
+    CHECK(t.find("\"PileUpThresholdHighFcal\": 99}") != std::string::npos, "HighFcal = 99");
+    CHECK(t.find("\"PileUpThresholdLowHadHecOverlap\": 16") != std::string::npos, "HecOverlap untouched");
+    CHECK(t.find("\"PileUpCorrectionMET\": true") != std::string::npos, "other keys untouched");
+    std::remove(inp);
+    std::remove(outp);
+  }
+
+  std::printf("\n%s (%d failure%s)\n", g_fail ? "FAILED" : "ALL OK", g_fail, g_fail == 1 ? "" : "s");
+  return g_fail ? 1 : 0;
+}

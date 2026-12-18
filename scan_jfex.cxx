@@ -47,7 +47,8 @@ struct Options {
   std::string ref = "db";
   std::string refThresholds = "50";
   std::string eta = "fixed";
-  std::string start;  // "a,b,c,d,e,f,g,h", default = DB counts
+  std::string arith = "fw";  // fw: firmware integer arithmetic (validated), float: repo tool
+  std::string start;  // "a,b,c,d,e,f,g,h", default = counts of the job log
   std::string coolinitIn, coolinitOut = "JfexSystemSettings_scan.coolinit";
   std::string outCsv;  // prefix of the csv files
   long maxEvents = 0;  // per sample, 0 = all
@@ -70,6 +71,7 @@ bool parse(int argc, char** argv, Options& o) {
     else if (k == "--ref") o.ref = v;
     else if (k == "--ref-threshold") o.refThresholds = v;
     else if (k == "--eta-mode") o.eta = v;
+    else if (k == "--arith") o.arith = v;
     else if (k == "--start") o.start = v;
     else if (k == "--coolinit-in") o.coolinitIn = v;
     else if (k == "--coolinit-out") o.coolinitOut = v;
@@ -162,6 +164,7 @@ int main(int argc, char** argv) {
 
   jfexpu::ScanSetup setup;
   setup.etaMode = (o.eta == "buggy") ? jfexpu::EtaMode::Buggy : jfexpu::EtaMode::Fixed;
+  setup.fw = (o.arith != "float");
   setup.larMev = o.larMev;
   setup.tileMev = o.tileMev;
   setup.ptLo = o.ptLo;
@@ -176,7 +179,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  jfexpu::Counts start = jfexpu::countsFromParams(jfexpu::dbCounts());
+  jfexpu::Counts start = jfexpu::countsFromParams(jfexpu::runCounts());
   if (!o.start.empty()) {
     const auto v = split(o.start, ',');
     if (v.size() != 8) {
@@ -204,7 +207,7 @@ int main(int argc, char** argv) {
 
   std::printf("\nReference algorithm: %s\nStart point of the scan: %s\n", jfexpu::refName(ref),
               jfexpu::countsToString(start).c_str());
-  std::printf("Counts to MeV hypothesis: LAr %d MeV/count, Tile %d MeV/count (UNVERIFIED)\n",
+  std::printf("Counts to MeV: LAr %d MeV/count, Tile %d MeV/count\n",
               o.larMev, o.tileMev);
 
   int rc = 0;
