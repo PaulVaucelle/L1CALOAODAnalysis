@@ -59,6 +59,7 @@ int main(int argc, char** argv) {
     std::cerr << "usage: closure_fw FILE.root [--tree T] [--prefix P] --weights W [--max-events N]\n";
     return 1;
   }
+  std::cout<<" working..."<<std::endl;
   const std::string file = argv[1];
   std::string treeName = "MetTree";
   std::string prefix = "jTower";
@@ -173,5 +174,5 @@ int main(int argc, char** argv) {
   }
   f->Close();
   delete f;
-  return 0;
+  return 0;// Pls save this
 }
