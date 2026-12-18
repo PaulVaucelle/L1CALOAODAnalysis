@@ -33,7 +33,11 @@
 //   treeName    name of the tree
 //   prefix      jTower (emulated towers) or jTower_data (hardware towers, prescaled)
 //   maxEntries  number of entries read (-1: all)
-//   paramSet    "db" (counts x 25 / 500 MeV) or "defaults" (repo defaults, 100-1000 MeV)
+//   paramSet    "fw" (default): firmware integer arithmetic (jFEXPileupAndNoise), eta fixed, thresholds of the
+//                   job log, compared with the float repo tool (eta buggy) as second curve
+//               "fweta": firmware arithmetic, eta fixed against eta buggy
+//               "db": float repo tool, test coolinit counts x 25 / 500 MeV, eta fixed against eta buggy (old behaviour)
+//               "defaults": float repo tool, repo defaults 100-1000 MeV, eta fixed against eta buggy
 //   line2..4    text lines under "ATLAS Internal"
 //   tag         optional extra suffix for the file names
 
@@ -70,7 +74,7 @@ namespace closure_diff_ns {
 
 // ---------------------------------------------------------------- settings
 const double kMetMax = 150.0;    // GeV, range of MET(jFEX_MET) and MET(replica)
-const int kMetBins = 75;         // 2 GeV per bin
+const int kMetBins = 600;         // 2 GeV per bin (=> 75)
 const int kProfMetBins = 30;     // 5 GeV per bin
 const double kDiffMax = 30.0;    // GeV, |diff| range
 const int kDiffBins = 120;       // 0.5 GeV per bin
@@ -230,8 +234,12 @@ void plotRatio(const Sample& s, const std::string& outdir) {
   save(c, outdir, "4_ratio_vs_jFEXMET");
 }
 
-void plotDiffDist(const Sample& s, const std::string& outdir) {
-  TCanvas* c = new TCanvas("c_dist", "diff distribution", 900, 750);
+// range and bins: wide view (+-30 GeV, 0.5 GeV bins) and zoom (+-3 GeV, 0.05 GeV bins) for a replica
+// that reproduces jFEX_MET to a few hundred MeV
+void plotDiffDist(const Sample& s, const std::string& outdir, double range = kDiffMax, int bins = kDiffBins,
+                  const char* fileName = "5_diff_distribution") {
+  const std::string tag = (range < kDiffMax) ? "_zoom" : "";
+  TCanvas* c = new TCanvas(("c_dist" + tag).c_str(), "diff distribution", 900, 750);
   TLegend* leg = new TLegend(0.42, 0.62, 0.93, 0.62 + 0.07 * s.modes.size());
   leg->SetBorderSize(0);
   leg->SetFillStyle(0);
@@ -239,11 +247,11 @@ void plotDiffDist(const Sample& s, const std::string& outdir) {
   double ymax = 0.;
   std::vector<TH1D*> hs;
   for (size_t k = 0; k < s.modes.size(); ++k) {
-    TH1D* h = new TH1D(("h_dist_" + std::to_string(k)).c_str(), ";E_{T}^{miss} replica - jFEX_MET [GeV];Fraction of events", kDiffBins,
-                       -kDiffMax, kDiffMax);
+    TH1D* h = new TH1D(("h_dist" + tag + "_" + std::to_string(k)).c_str(), ";E_{T}^{miss} replica - jFEX_MET [GeV];Fraction of events", bins,
+                       -range, range);
     for (size_t i = 0; i < s.ref.size(); ++i) {
       const double d = s.modes[k].met[i] - s.ref[i];
-      h->Fill(std::max<double>(-kDiffMax + 1e-3, std::min<double>(d, kDiffMax - 1e-3)));
+      h->Fill(std::max<double>(-range + 1e-3, std::min<double>(d, range - 1e-3)));
     }
     if (!s.ref.empty()) h->Scale(1.0 / s.ref.size());
     h->SetLineColor(s.modes[k].color);
@@ -264,7 +272,7 @@ void plotDiffDist(const Sample& s, const std::string& outdir) {
   }
   leg->Draw();
   drawLabels();
-  save(c, outdir, "5_diff_distribution");
+  save(c, outdir, fileName);
 }
 
 // diff vs the average of the two MET values, (replica + jFEX_MET) / 2.
@@ -323,7 +331,7 @@ void plotDiffVsAverage(const Sample& s, const std::string& outdir) {
 
 void closure_diff(const char* filename, const char* weightsPath, const char* outdir = "plots_closure",
                   const char* treeName = "MetTree", const char* prefix = "jTower", long maxEntries = 2000,
-                  const char* paramSet = "db", const char* line2 = "#sqrt{s} = 13.6 TeV",
+                  const char* paramSet = "fw", const char* line2 = "#sqrt{s} = 13.6 TeV",
                   const char* line3 = "Data 2026", const char* line4 = "Physics-Main, Z#mu#mu, L1CALO1",
                   const char* tag = "") {
   using namespace closure_diff_ns;
@@ -387,26 +395,47 @@ void closure_diff(const char* filename, const char* weightsPath, const char* out
   if (ts.nMissingWeights())
     std::cout << "WARNING: " << ts.nMissingWeights() << " towers without weight in the weight file (weight 0 used)" << std::endl;
 
-  const bool useDefaults = (std::string(paramSet) == "defaults");
-  const jfexpu::Params params = useDefaults ? jfexpu::defaultParamsMeV() : jfexpu::dbCountsToMeV(jfexpu::dbCounts());
-  const std::string setName = useDefaults ? "repo defaults" : "DB counts";
+  const std::string set = paramSet;
+  std::string setName, nameA, nameB;
+  std::vector<double> metFixed, metBuggy;
+  if (set == "fw" || set == "fweta") {
+    // thresholds of the job log (EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80), in counts
+    const jfexpu::Params counts = jfexpu::runCounts();
+    setName = "firmware arithmetic, job log thresholds";
+    metFixed = ts.metGeVFw(&counts, jfexpu::EtaMode::Fixed);
+    nameA = "firmware, eta fixed";
+    if (set == "fw") {
+      // second curve: previous model (float repo tool, eta buggy), same thresholds
+      const jfexpu::Params mev = jfexpu::dbCountsToMeV(counts);
+      metBuggy = ts.metGeV(&mev, jfexpu::EtaMode::Buggy);
+      nameB = "float tool, eta buggy";
+    } else {
+      metBuggy = ts.metGeVFw(&counts, jfexpu::EtaMode::Buggy);
+      nameB = "firmware, eta buggy";
+    }
+  } else {
+    const bool useDefaults = (set == "defaults");
+    const jfexpu::Params params = useDefaults ? jfexpu::defaultParamsMeV() : jfexpu::dbCountsToMeV(jfexpu::dbCounts());
+    setName = useDefaults ? "repo defaults" : "DB counts";
+    metFixed = ts.metGeV(&params, jfexpu::EtaMode::Fixed);
+    metBuggy = ts.metGeV(&params, jfexpu::EtaMode::Buggy);
+    nameA = "eta fixed";
+    nameB = "eta buggy";
+  }
   gLine5 = (pfx == "jTower" ? "Emulated towers, " : pfx == "jTower_data" ? "Data towers, " : pfx + ", ") + setName;
-
-  std::vector<double> metFixed = ts.metGeV(&params, jfexpu::EtaMode::Fixed);
-  std::vector<double> metBuggy = ts.metGeV(&params, jfexpu::EtaMode::Buggy);
 
   // keep only the events with a valid jFEX_MET > 0 and a valid mu
   Sample s;
-  // Mode mFixed{"eta fixed", kBlack, {}};
-  Mode mBuggy{"eta buggy", kRed + 1, {}};
+  Mode mFixed{nameA, kBlack, {}};
+  Mode mBuggy{nameB, kRed + 1, {}};
   for (size_t i = 0; i < ref.size(); ++i) {
     if (!(std::isfinite(ref[i]) && ref[i] > 0 && std::isfinite(mu[i]))) continue;
     s.ref.push_back(ref[i]);
     s.mu.push_back(mu[i]);
-    // mFixed.met.push_back(metFixed[i]);
+    mFixed.met.push_back(metFixed[i]);
     mBuggy.met.push_back(metBuggy[i]);
   }
-  // s.modes.push_back(mFixed);
+  s.modes.push_back(mFixed);
   s.modes.push_back(mBuggy);
   std::cout << "events used (jFEX_MET > 0): " << s.ref.size() << std::endl;
   if (s.ref.size() < 3) {
@@ -419,6 +448,7 @@ void closure_diff(const char* filename, const char* weightsPath, const char* out
   plotDiffVs(s, outdir, true);
   plotRatio(s, outdir);
   plotDiffDist(s, outdir);
+  plotDiffDist(s, outdir, 3.0, 120, "5b_diff_distribution_zoom");
   plotDiffVsAverage(s, outdir);
   std::cout << "Plots written in " << outdir << std::endl;
 }

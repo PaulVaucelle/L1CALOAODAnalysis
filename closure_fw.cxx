@@ -152,5 +152,7 @@ int main(int argc, char** argv) {
   compare("firmware int, run counts, eta fixed", ts.metGeVFw(&runC, EtaMode::Fixed), ref);
   compare("firmware int, test coolinit counts, eta buggy", ts.metGeVFw(&dbC, EtaMode::Buggy), ref);
   compare("firmware int, test coolinit counts, eta fixed", ts.metGeVFw(&dbC, EtaMode::Fixed), ref);
+  f->Close();
+  delete f;
   return 0;
 }
