@@ -397,16 +397,16 @@ void closure_diff(const char* filename, const char* weightsPath, const char* out
 
   // keep only the events with a valid jFEX_MET > 0 and a valid mu
   Sample s;
-  Mode mFixed{"eta fixed", kBlack, {}};
+  // Mode mFixed{"eta fixed", kBlack, {}};
   Mode mBuggy{"eta buggy", kRed + 1, {}};
   for (size_t i = 0; i < ref.size(); ++i) {
     if (!(std::isfinite(ref[i]) && ref[i] > 0 && std::isfinite(mu[i]))) continue;
     s.ref.push_back(ref[i]);
     s.mu.push_back(mu[i]);
-    mFixed.met.push_back(metFixed[i]);
+    // mFixed.met.push_back(metFixed[i]);
     mBuggy.met.push_back(metBuggy[i]);
   }
-  s.modes.push_back(mFixed);
+  // s.modes.push_back(mFixed);
   s.modes.push_back(mBuggy);
   std::cout << "events used (jFEX_MET > 0): " << s.ref.size() << std::endl;
   if (s.ref.size() < 3) {
