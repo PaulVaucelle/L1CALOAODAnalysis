@@ -147,7 +147,8 @@ int main(int argc, char** argv) {
     return 1;
   }
   const std::string file = argv[1];
-  std::string treeName = "MetTree", prefix = "jTower", weightsPath, etaModeStr = "buggy", regionModeStr = "float", hecModeStr = "none", arithStr = "float", csvPath, startStr;
+  std::string treeName = "MetTree", prefix = "jTower", weightsPath, etaModeStr = "buggy", regionModeStr = "float", hecModeStr = "none", arithStr = "float", metStage = "plain", csvPath, startStr;
+  jfexpu::FwMetOpts fwOpts;
   bool noFit = false;
   long maxEvents = 2000;
   for (int i = 2; i < argc; i += 2) {
@@ -169,6 +170,9 @@ int main(int argc, char** argv) {
     else if (key == "--eta-mode") etaModeStr = val;
     else if (key == "--region-mode") regionModeStr = val;
     else if (key == "--hec-mode") hecModeStr = val;
+    else if (key == "--met-stage") metStage = val;  // plain | trig (int cos/sin) | tob (int cos/sin + TOB floor)
+    else if (key == "--res") fwOpts.resMeV = std::atoi(val.c_str());
+    else if (key == "--hemi-flip") fwOpts.hemiFlip = (val != "0");
     else if (key == "--arith") arithStr = val;  // float (repo tool) or fw (firmware integer arithmetic)
     else if (key == "--start") startStr = val;
     else if (key == "--out-csv") csvPath = val;
@@ -197,6 +201,8 @@ int main(int argc, char** argv) {
                                 : (hecModeStr == "all")   ? jfexpu::HecMode::All
                                                           : jfexpu::HecMode::None;
   const bool useFw = (arithStr == "fw");
+  fwOpts.intTrig = (metStage == "trig" || metStage == "tob");
+  fwOpts.tobQuant = (metStage == "tob");
   const int nFree = (hmode == jfexpu::HecMode::None) ? 8 : 10;  // the Hec pair is only fitted when it is used
   const jfexpu::EtaMode mode = (etaModeStr == "buggy") ? jfexpu::EtaMode::Buggy : jfexpu::EtaMode::Fixed;
   const jfexpu::RegionMode rmode = (regionModeStr == "intabs") ? jfexpu::RegionMode::IntAbs : jfexpu::RegionMode::Float;
@@ -285,7 +291,7 @@ int main(int argc, char** argv) {
     Stats s;
     if (useFw) {
       const jfexpu::Params p = toCounts(c);
-      s = computeStats(tsTrain.metGeVFw(&p, mode, rmode), refTrain);
+      s = computeStats(tsTrain.metGeVFw(&p, mode, rmode, -1, fwOpts), refTrain);
     } else {
       const jfexpu::Params p = toMev(c);
       s = computeStats(tsTrain.metGeV(&p, mode, rmode, hmode), refTrain);
@@ -297,7 +303,7 @@ int main(int argc, char** argv) {
   auto evalValid = [&](const Counts& c) -> Stats {
     if (useFw) {
       const jfexpu::Params p = toCounts(c);
-      return computeStats(tsValid.metGeVFw(&p, mode, rmode), refValid);
+      return computeStats(tsValid.metGeVFw(&p, mode, rmode, -1, fwOpts), refValid);
     }
     const jfexpu::Params p = toMev(c);
     return computeStats(tsValid.metGeV(&p, mode, rmode, hmode), refValid);

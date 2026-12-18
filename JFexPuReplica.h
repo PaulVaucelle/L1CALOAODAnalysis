@@ -118,6 +118,8 @@ class Weights {
     }
     return !m_map.empty();
   }
+  // additive: used by the toy generator and by weight scans
+  void set(int id, int src, float w) { m_map[makeKey(id, src)] = w; }
   float get(int id, int src, bool* found = nullptr) const {
     auto it = m_map.find(makeKey(id, src));
     if (found) *found = (it != m_map.end());
@@ -168,6 +170,20 @@ struct Tower {
   int areaInv;  // InverseWeight = round(64/w)    (pu_AreaINV = 6), 0 if w == 0
   unsigned char region, regionIntAbs, group, half, module, counted, maskFixed, maskBuggy;
   double cosPhi, sinPhi;
+  float phiF;  // tower phi as float, input of the firmware cos/sin (jFEXmetAlgo m_met_angle)
+};
+
+// Options of the firmware like MET stage (jFEXmetAlgo + jFEXFormTOBs + jFexMETRoI::Ex/Ey), see metGeVFw.
+//   intTrig   : per tower factor cosInt = round(cos(phi) * 512 * hemisphere) (float arithmetic), per TOB
+//               X = (sum Et * cosInt) >> 9, instead of a plain double precision sum
+//   tobQuant  : each TOB component is floor(X / resMeV) (jFEXFormTOBs::formMetTOB) and the event MET is built
+//               from the quantised components: Ex = -h * tobX * resMeV, h = +1 (FPGA 0, phi half 0), -1 (FPGA 3)
+//   hemiFlip  : exchanges the hemisphere signs of the two halves (to test the convention against the data)
+struct FwMetOpts {
+  bool intTrig = false;
+  bool tobQuant = false;
+  int resMeV = 200;
+  bool hemiFlip = false;
 };
 
 class TowerSet {
@@ -240,6 +256,7 @@ class TowerSet {
     else if (e < 1.6) t.module = 4;
     else t.module = 5;
 
+    t.phiF = phi;
     t.cosPhi = std::cos(ph);
     t.sinPhi = std::sin(ph);
 
@@ -262,9 +279,11 @@ class TowerSet {
 
   // MET per event in GeV. params == nullptr means no correction at all.
   std::vector<double> metGeV(const Params* params, EtaMode mode, RegionMode rmode = RegionMode::Float,
-                             HecMode hmode = HecMode::None) const {
-    std::vector<double> out(nEvents());
+                             HecMode hmode = HecMode::None, int parity = -1) const {
+    // parity: -1 = all events; 0 or 1 = only events with index % 2 == parity (the others are NaN)
+    std::vector<double> out(nEvents(), std::nan(""));
     for (std::size_t i = 0; i < nEvents(); ++i) {
+      if (parity >= 0 && static_cast<int>(i % 2) != parity) continue;
       out[i] = eventMetGeV(m_evBegin[i], m_evBegin[i + 1], params, mode, rmode, hmode);
     }
     return out;
@@ -277,10 +296,12 @@ class TowerSet {
   // The grouping of towers into rho blocks (module x phi half, eta zone masks) is still the one of
   // the repo tool: only the arithmetic changes, not the FPGA algorithm space.
   // params == nullptr means no correction at all.
-  std::vector<double> metGeVFw(const Params* params, EtaMode mode, RegionMode rmode = RegionMode::Float) const {
-    std::vector<double> out(nEvents());
+  std::vector<double> metGeVFw(const Params* params, EtaMode mode, RegionMode rmode = RegionMode::Float,
+                               int parity = -1, const FwMetOpts& opts = FwMetOpts()) const {
+    std::vector<double> out(nEvents(), std::nan(""));
     for (std::size_t i = 0; i < nEvents(); ++i) {
-      out[i] = eventMetGeVFw(m_evBegin[i], m_evBegin[i + 1], params, mode, rmode);
+      if (parity >= 0 && static_cast<int>(i % 2) != parity) continue;
+      out[i] = eventMetGeVFw(m_evBegin[i], m_evBegin[i + 1], params, mode, rmode, opts);
     }
     return out;
   }
@@ -292,7 +313,8 @@ class TowerSet {
     return static_cast<int>((1.0 / static_cast<double>(n)) * static_cast<double>(one));
   }
 
-  double eventMetGeVFw(std::size_t b, std::size_t e, const Params* p, EtaMode mode, RegionMode rmode) const {
+  double eventMetGeVFw(std::size_t b, std::size_t e, const Params* p, EtaMode mode, RegionMode rmode,
+                       const FwMetOpts& o) const {
     long long sum[kBlocks][kRegions];
     long long cntN[kBlocks][kRegions];
     long long rho[kBlocks][kRegions];
@@ -332,6 +354,8 @@ class TowerSet {
     }
     double ex = 0.;
     double ey = 0.;
+    long long sx[kBlocks] = {0};
+    long long sy[kBlocks] = {0};
     for (std::size_t k = b; k < e; ++k) {
       const Tower& t = m_towers[k];
       long long etOut = t.etMeV;
@@ -340,9 +364,34 @@ class TowerSet {
         etOut = static_cast<long long>(t.etMeV) - sub;
         if (etOut <= 0) etOut = 0;  // noise cut (CutMetPU* = 0): values <= cut are zeroed
       }
-      if (t.counted) {
+      if (!t.counted) continue;
+      if (o.intTrig || o.tobQuant) {
+        const int block = 2 * t.module + t.half;
+        const int h = ((t.half == 0) != o.hemiFlip) ? 1 : -1;
+        // jFEXmetAlgo::buildMetXComponent: int cos = std::round(std::cos(angle) * scale * hemisphere)
+        const int ci = static_cast<int>(std::round(std::cos(t.phiF) * 512.f * static_cast<float>(h)));
+        const int si = static_cast<int>(std::round(std::sin(t.phiF) * 512.f * static_cast<float>(h)));
+        sx[block] += etOut * ci;
+        sy[block] += etOut * si;
+      } else {
         ex += static_cast<double>(etOut) * t.cosPhi;
         ey += static_cast<double>(etOut) * t.sinPhi;
+      }
+    }
+    if (o.intTrig || o.tobQuant) {
+      for (int blk = 0; blk < kBlocks; ++blk) {
+        const int h = (((blk % 2) == 0) != o.hemiFlip) ? 1 : -1;
+        const long long xs = sx[blk] >> 9;  // GetMetXComponent: >> firmware bit offset
+        const long long ys = sy[blk] >> 9;
+        if (o.tobQuant) {
+          const double tx = std::floor(1.0 * static_cast<double>(xs) / o.resMeV);
+          const double ty = std::floor(1.0 * static_cast<double>(ys) / o.resMeV);
+          ex += -1.0 * h * tx * o.resMeV;  // jFexMETRoI::Ex = -1 * hemisphere * tobEx * scale
+          ey += -1.0 * h * ty * o.resMeV;
+        } else {
+          ex += -1.0 * h * static_cast<double>(xs);
+          ey += -1.0 * h * static_cast<double>(ys);
+        }
       }
     }
     return std::sqrt(ex * ex + ey * ey) / 1000.0;

@@ -150,8 +150,27 @@ int main(int argc, char** argv) {
   compare("float, run counts, hec overlap, eta buggy", ts.metGeV(&runMev, EtaMode::Buggy, RegionMode::Float, HecMode::Overlap), ref);
   compare("firmware int, run counts, eta buggy", ts.metGeVFw(&runC, EtaMode::Buggy), ref);
   compare("firmware int, run counts, eta fixed", ts.metGeVFw(&runC, EtaMode::Fixed), ref);
-  compare("firmware int, test coolinit counts, eta buggy", ts.metGeVFw(&dbC, EtaMode::Buggy), ref);
   compare("firmware int, test coolinit counts, eta fixed", ts.metGeVFw(&dbC, EtaMode::Fixed), ref);
+
+  // MET stage of the firmware (jFEXmetAlgo: integer cos/sin x 512, >> 9 per TOB; jFEXFormTOBs: floor(X / resolution);
+  // jFexMETRoI::Ex = -h * tobEx * scale), thresholds of the job log, eta fixed
+  const int none = -1;
+  jfexpu::FwMetOpts trig;
+  trig.intTrig = true;
+  compare("fw + int trig (cos*512, >>9)", ts.metGeVFw(&runC, EtaMode::Fixed, RegionMode::Float, none, trig), ref);
+  const int resList[5] = {200, 100, 50, 25, 1};
+  for (int i = 0; i < 5; ++i) {
+    jfexpu::FwMetOpts q;
+    q.intTrig = true;
+    q.tobQuant = true;
+    q.resMeV = resList[i];
+    char name[96];
+    std::snprintf(name, sizeof(name), "fw + int trig + TOB floor res=%d MeV", resList[i]);
+    compare(name, ts.metGeVFw(&runC, EtaMode::Fixed, RegionMode::Float, none, q), ref);
+    q.hemiFlip = true;
+    std::snprintf(name, sizeof(name), "   same, hemisphere signs exchanged");
+    compare(name, ts.metGeVFw(&runC, EtaMode::Fixed, RegionMode::Float, none, q), ref);
+  }
   f->Close();
   delete f;
   return 0;
