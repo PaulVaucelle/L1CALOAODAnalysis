@@ -170,6 +170,7 @@ struct Tower {
   int areaInv;  // InverseWeight = round(64/w)    (pu_AreaINV = 6), 0 if w == 0
   unsigned char region, regionIntAbs, group, half, module, counted, maskFixed, maskBuggy;
   double cosPhi, sinPhi;
+  float etaF;  // tower eta as float
   float phiF;  // tower phi as float, input of the firmware cos/sin (jFEXmetAlgo m_met_angle)
 };
 
@@ -184,6 +185,9 @@ struct FwMetOpts {
   bool tobQuant = false;
   int resMeV = 200;
   bool hemiFlip = false;
+  // angle used for cos/sin of the forward rows (jFEXmetAlgo::buildFWDmet):
+  //   0 = tower phi; 1 = centre of the 0.4 bin for |eta| > 3.2; 2 = 1 plus centre of the 0.2 bin for 2.4 < |eta| <= 3.2
+  int fwdAngle = 1;  // validated against the TOBs: centre of the 0.4 bin for |eta| > 3.2
 };
 
 class TowerSet {
@@ -256,6 +260,7 @@ class TowerSet {
     else if (e < 1.6) t.module = 4;
     else t.module = 5;
 
+    t.etaF = eta;
     t.phiF = phi;
     t.cosPhi = std::cos(ph);
     t.sinPhi = std::sin(ph);
@@ -289,6 +294,14 @@ class TowerSet {
     return out;
   }
 
+  // Per TOB components (MeV) of one event, block = 2*module + half (half 0 = FPGA 0, half 1 = FPGA 3);
+  // needs opts.intTrig and opts.tobQuant. out must hold 2*kBlocks doubles: Ex, Ey of each block.
+  void blockComponents(std::size_t ev, const Params* params, EtaMode mode, RegionMode rmode, const FwMetOpts& opts,
+                       double* out) const {
+    for (int i = 0; i < 2 * kBlocks; ++i) out[i] = 0.;
+    eventMetGeVFw(m_evBegin[ev], m_evBegin[ev + 1], params, mode, rmode, opts, out);
+  }
+
   // Firmware like arithmetic (jFEXPileupAndNoise::CalculatePileup / SubtractPileup, constants of
   // FEXAlgoSpaceDefs.h: pu_AreaINV = 6, pu_Area = 11, pu_rhoLUT = 20).
   // params are in COUNTS here (25 MeV LAr, 500 MeV Tile), exactly the values of the coolinit;
@@ -314,7 +327,7 @@ class TowerSet {
   }
 
   double eventMetGeVFw(std::size_t b, std::size_t e, const Params* p, EtaMode mode, RegionMode rmode,
-                       const FwMetOpts& o) const {
+                       const FwMetOpts& o, double* blkOut = nullptr) const {
     long long sum[kBlocks][kRegions];
     long long cntN[kBlocks][kRegions];
     long long rho[kBlocks][kRegions];
@@ -369,8 +382,24 @@ class TowerSet {
         const int block = 2 * t.module + t.half;
         const int h = ((t.half == 0) != o.hemiFlip) ? 1 : -1;
         // jFEXmetAlgo::buildMetXComponent: int cos = std::round(std::cos(angle) * scale * hemisphere)
-        const int ci = static_cast<int>(std::round(std::cos(t.phiF) * 512.f * static_cast<float>(h)));
-        const int si = static_cast<int>(std::round(std::sin(t.phiF) * 512.f * static_cast<float>(h)));
+        float ang = t.phiF;
+        int ci, si;
+        const float ae = std::fabs(t.etaF);
+        if (o.fwdAngle >= 3 && ae > 3.2f) {
+          // double precision bin centre, as (static_cast<int>(iPhi / 4)) * (M_PI / 8) + M_PI / 16 in jFEXmetAlgo
+          const double a02 = (t.phiF < 0.f) ? static_cast<double>(t.phiF) + 2. * M_PI : static_cast<double>(t.phiF);
+          const double angD = std::floor(a02 / (M_PI / 8.)) * (M_PI / 8.) + M_PI / 16.;
+          ci = static_cast<int>(std::round(std::cos(angD) * 512. * h));
+          si = static_cast<int>(std::round(std::sin(angD) * 512. * h));
+        } else {
+          if (o.fwdAngle >= 1 && o.fwdAngle < 3 && (ae > 3.2f || (o.fwdAngle >= 2 && ae > 2.4f))) {
+            const float bin = (ae > 3.2f) ? static_cast<float>(M_PI / 8.) : static_cast<float>(M_PI / 16.);
+            float a02 = (ang < 0.f) ? ang + static_cast<float>(2. * M_PI) : ang;
+            ang = (std::floor(a02 / bin) + 0.5f) * bin;
+          }
+          ci = static_cast<int>(std::round(std::cos(ang) * 512.f * static_cast<float>(h)));
+          si = static_cast<int>(std::round(std::sin(ang) * 512.f * static_cast<float>(h)));
+        }
         sx[block] += etOut * ci;
         sy[block] += etOut * si;
       } else {
@@ -388,9 +417,17 @@ class TowerSet {
           const double ty = std::floor(1.0 * static_cast<double>(ys) / o.resMeV);
           ex += -1.0 * h * tx * o.resMeV;  // jFexMETRoI::Ex = -1 * hemisphere * tobEx * scale
           ey += -1.0 * h * ty * o.resMeV;
+          if (blkOut) {
+            blkOut[2 * blk] = -1.0 * h * tx * o.resMeV;
+            blkOut[2 * blk + 1] = -1.0 * h * ty * o.resMeV;
+          }
         } else {
           ex += -1.0 * h * static_cast<double>(xs);
           ey += -1.0 * h * static_cast<double>(ys);
+          if (blkOut) {  // unquantised block components (MeV), same sign convention as the TOB
+            blkOut[2 * blk] = -1.0 * h * static_cast<double>(xs);
+            blkOut[2 * blk + 1] = -1.0 * h * static_cast<double>(ys);
+          }
         }
       }
     }

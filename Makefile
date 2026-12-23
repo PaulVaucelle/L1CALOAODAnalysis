@@ -17,6 +17,9 @@ fit_thresholds_hw: fit_thresholds_hw.cxx JFexPuReplica.h
 closure_fw: closure_fw.cxx JFexPuReplica.h
 	$(CXX) $(CXXFLAGS) $< -o $@ $(shell root-config --cflags --libs)
 
+closure_tob: closure_tob.cxx JFexPuReplica.h
+	$(CXX) $(CXXFLAGS) $< -o $@ $(shell root-config --cflags --libs)
+
 check: crosscheck_jfex
 	python3 cross_check.py ./crosscheck_jfex
 
