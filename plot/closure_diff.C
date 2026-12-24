@@ -33,9 +33,10 @@
 //   treeName    name of the tree
 //   prefix      jTower (emulated towers) or jTower_data (hardware towers, prescaled)
 //   maxEntries  number of entries read (-1: all)
-//   paramSet    "fw" (default): firmware integer arithmetic (jFEXPileupAndNoise), eta fixed, thresholds of the
-//                   job log, compared with the float repo tool (eta buggy) as second curve
-//               "fweta": firmware arithmetic, eta fixed against eta buggy
+//   paramSet    "fw" (default): full firmware model (integer pile-up + MET stage with TOB floor 200 MeV), eta fixed,
+//                   thresholds of the job log, compared with integer pile-up only (no TOB stage) as second curve
+//               "fwold": full firmware model against the old float repo tool (eta buggy)
+//               "fweta": full firmware model, eta fixed against eta buggy
 //               "db": float repo tool, test coolinit counts x 25 / 500 MeV, eta fixed against eta buggy (old behaviour)
 //               "defaults": float repo tool, repo defaults 100-1000 MeV, eta fixed against eta buggy
 //   line2..4    text lines under "ATLAS Internal"
@@ -74,7 +75,7 @@ namespace closure_diff_ns {
 
 // ---------------------------------------------------------------- settings
 const double kMetMax = 150.0;    // GeV, range of MET(jFEX_MET) and MET(replica)
-const int kMetBins = 600;         // 2 GeV per bin (=> 75)
+const int kMetBins = 75;         // 2 GeV per bin
 const int kProfMetBins = 30;     // 5 GeV per bin
 const double kDiffMax = 30.0;    // GeV, |diff| range
 const int kDiffBins = 120;       // 0.5 GeV per bin
@@ -185,10 +186,10 @@ void plotDiffVs(const Sample& s, const std::string& outdir, bool vsMu) {
   c->SetLogz();
   h->Draw("COLZ");
   // profiles of all the modes on top, with a linear fit
-  TLegend* leg = new TLegend(0.45, 0.17, 0.80, 0.17 + 0.06 * s.modes.size());
+  TLegend* leg = new TLegend(0.28, 0.17, 0.90, 0.17 + 0.06 * s.modes.size());
   leg->SetBorderSize(0);
   leg->SetFillStyle(0);
-  leg->SetTextSize(0.028);
+  leg->SetTextSize(0.024);
   for (size_t k = 0; k < s.modes.size(); ++k) {
     TProfile* p = makeProfile(s, s.modes[k], vsMu, false, std::string(vsMu ? "p_dmu_" : "p_dmet_") + std::to_string(k));
     TF1* f = new TF1((std::string(vsMu ? "f_dmu_" : "f_dmet_") + std::to_string(k)).c_str(), "pol1", xMin, xMax);
@@ -238,12 +239,12 @@ void plotRatio(const Sample& s, const std::string& outdir) {
 // that reproduces jFEX_MET to a few hundred MeV
 void plotDiffDist(const Sample& s, const std::string& outdir, double range = kDiffMax, int bins = kDiffBins,
                   const char* fileName = "5_diff_distribution") {
-  const std::string tag = (range < kDiffMax) ? "_zoom" : "";
+  const std::string tag = (range < kDiffMax) ? std::string("_") + fileName : "";
   TCanvas* c = new TCanvas(("c_dist" + tag).c_str(), "diff distribution", 900, 750);
-  TLegend* leg = new TLegend(0.42, 0.62, 0.93, 0.62 + 0.07 * s.modes.size());
+  TLegend* leg = new TLegend(0.28, 0.50, 0.92, 0.50 + 0.06 * s.modes.size());
   leg->SetBorderSize(0);
   leg->SetFillStyle(0);
-  leg->SetTextSize(0.026);
+  leg->SetTextSize(0.024);
   double ymax = 0.;
   std::vector<TH1D*> hs;
   for (size_t k = 0; k < s.modes.size(); ++k) {
@@ -285,10 +286,10 @@ void plotDiffVsAverage(const Sample& s, const std::string& outdir) {
   frame->SetMinimum(-10.);
   frame->SetMaximum(10.);
   frame->Draw("AXIS");
-  TLegend* leg = new TLegend(0.40, 0.17, 0.85, 0.17 + 0.06 * s.modes.size());
+  TLegend* leg = new TLegend(0.22, 0.17, 0.90, 0.17 + 0.06 * s.modes.size());
   leg->SetBorderSize(0);
   leg->SetFillStyle(0);
-  leg->SetTextSize(0.028);
+  leg->SetTextSize(0.024);
   for (size_t k = 0; k < s.modes.size(); ++k) {
     const Mode& m = s.modes[k];
     TProfile* p = new TProfile(("p_davg_" + std::to_string(k)).c_str(), "", kProfMetBins, 0., kMetMax);
@@ -398,20 +399,30 @@ void closure_diff(const char* filename, const char* weightsPath, const char* out
   const std::string set = paramSet;
   std::string setName, nameA, nameB;
   std::vector<double> metFixed, metBuggy;
-  if (set == "fw" || set == "fweta") {
+  if (set == "fw" || set == "fwold" || set == "fweta") {
     // thresholds of the job log (EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80), in counts
     const jfexpu::Params counts = jfexpu::runCounts();
-    setName = "firmware arithmetic, job log thresholds";
-    metFixed = ts.metGeVFw(&counts, jfexpu::EtaMode::Fixed);
-    nameA = "firmware, eta fixed";
+    setName = "firmware model, job log thresholds";
+    // full firmware model: integer pile-up + MET stage (cos/sin x 512, >> 9, TOB floor 200 MeV,
+    // FCAL angle = centre of the 0.4 phi bin). Validated: sigma68 0.000 GeV, mean|diff| 4 MeV (2000 events)
+    jfexpu::FwMetOpts full;
+    full.intTrig = true;
+    full.tobQuant = true;
+    full.resMeV = 200;
+    full.fwdAngle = 1;
+    metFixed = ts.metGeVFw(&counts, jfexpu::EtaMode::Fixed, jfexpu::RegionMode::Float, -1, full);
+    nameA = "full firmware model";
     if (set == "fw") {
-      // second curve: previous model (float repo tool, eta buggy), same thresholds
+      // second curve: integer pile-up only, plain double precision MET sum (no TOB stage)
+      metBuggy = ts.metGeVFw(&counts, jfexpu::EtaMode::Fixed);
+      nameB = "pile-up only (no TOB stage)";
+    } else if (set == "fwold") {
       const jfexpu::Params mev = jfexpu::dbCountsToMeV(counts);
       metBuggy = ts.metGeV(&mev, jfexpu::EtaMode::Buggy);
       nameB = "float tool, eta buggy";
     } else {
-      metBuggy = ts.metGeVFw(&counts, jfexpu::EtaMode::Buggy);
-      nameB = "firmware, eta buggy";
+      metBuggy = ts.metGeVFw(&counts, jfexpu::EtaMode::Buggy, jfexpu::RegionMode::Float, -1, full);
+      nameB = "full model, eta buggy";
     }
   } else {
     const bool useDefaults = (set == "defaults");
@@ -449,6 +460,7 @@ void closure_diff(const char* filename, const char* weightsPath, const char* out
   plotRatio(s, outdir);
   plotDiffDist(s, outdir);
   plotDiffDist(s, outdir, 3.0, 120, "5b_diff_distribution_zoom");
+  plotDiffDist(s, outdir, 0.5, 101, "5c_diff_distribution_fine");
   plotDiffVsAverage(s, outdir);
   std::cout << "Plots written in " << outdir << std::endl;
 }

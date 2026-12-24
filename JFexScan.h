@@ -131,8 +131,11 @@ inline double pt95(const std::vector<TurnOnBin>& t) {
 struct ScanSetup {
   EtaMode etaMode = EtaMode::Fixed;
   // true: firmware integer arithmetic (jFEXPileupAndNoise, thresholds in counts, validated against
-  // jFEX_MET with sigma68 = 0.24 GeV); false: float arithmetic of the repo tool (thresholds in MeV)
+  // jFEX_MET with sigma68 = 0.000 GeV with the MET stage); false: float arithmetic of the repo tool (thresholds in MeV)
   bool fw = true;
+  // MET stage of the firmware model (cos/sin x 512, >> 9, TOB floor to 200 MeV, FCAL bin centre angle):
+  // validated against jFEX_MET (sigma68 0.000 GeV, mean|diff| 4 MeV on 2000 data HighMu events)
+  FwMetOpts met = [] { FwMetOpts o; o.intTrig = true; o.tobQuant = true; o.resMeV = 200; o.fwdAngle = 1; return o; }();
   int hecLow = 16;   // HadHec (overlap) pair in counts, not scanned
   int hecHigh = 36;
   int larMev = 25;    // MeV per count for LAr like groups (see JFexPuReplica.h)
@@ -193,8 +196,9 @@ inline bool better(const Result& a, const Result& b) {
 
 // MET of a sample with the arithmetic selected in the setup (fwArith false forces the float tool)
 inline std::vector<double> metOf(const TowerSet& ts, const Params* p, const ScanSetup& s, int parity, bool fwArith) {
-  if (!p) return ts.metGeV(nullptr, s.etaMode, RegionMode::Float, HecMode::None, parity);
-  if (fwArith) return ts.metGeVFw(p, s.etaMode, RegionMode::Float, parity);
+  if (!p) return fwArith ? ts.metGeVFw(nullptr, s.etaMode, RegionMode::Float, parity, s.met)
+                         : ts.metGeV(nullptr, s.etaMode, RegionMode::Float, HecMode::None, parity);
+  if (fwArith) return ts.metGeVFw(p, s.etaMode, RegionMode::Float, parity, s.met);
   return ts.metGeV(p, s.etaMode, RegionMode::Float, HecMode::None, parity);
 }
 
@@ -312,7 +316,7 @@ inline const char* refName(RefKind k) {
 // MET of the reference algorithm on a sample for a given split
 inline std::vector<double> refMet(const Sample& smp, RefKind k, const ScanSetup& s, Split split) {
   const int par = parityOf(split);
-  if (k == RefKind::None) return metOf(smp.ts, nullptr, s, par, false);
+  if (k == RefKind::None) return metOf(smp.ts, nullptr, s, par, s.fw);
   // Defaults: repo tool defaults (float, MeV). Db: the configuration of the baseline job
   // (runCounts: EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80).
   if (k == RefKind::Defaults) {

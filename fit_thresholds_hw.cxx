@@ -22,7 +22,7 @@
 //   --prefix P          jTower or jTower_data (default jTower)
 //   --weights W         weight file (required)
 //   --max-events N      number of entries read (default 2000, <= 0: all)
-//   --eta-mode M        buggy (default) or fixed
+//   --eta-mode M        fixed (default, validated) or buggy
 //   --region-mode R     float (default) or intabs: abs(float eta) in getTowerRegion taken as int abs
 //   --hec-mode H        none (default), overlap or all: which HEC towers use the HadHecOverlap pair (see JFexPuReplica.h);
 //                       the pair is fitted only when the mode is not none
@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   const std::string file = argv[1];
-  std::string treeName = "MetTree", prefix = "jTower", weightsPath, etaModeStr = "buggy", regionModeStr = "float", hecModeStr = "none", arithStr = "float", metStage = "plain", csvPath, startStr;
+  std::string treeName = "MetTree", prefix = "jTower", weightsPath, etaModeStr = "fixed", regionModeStr = "float", hecModeStr = "none", arithStr = "fw", metStage = "tob", csvPath, startStr;
   jfexpu::FwMetOpts fwOpts;
   bool noFit = false;
   long maxEvents = 2000;
@@ -281,7 +281,7 @@ int main(int argc, char** argv) {
   if (tsTrain.nMissingWeights())
     std::printf("warning: %zu towers without weight (weight 0 used)\n", tsTrain.nMissingWeights());
   std::printf("region mode: %s, hec mode: %s, no-fit: %s\n", regionModeStr.c_str(), hecModeStr.c_str(), noFit ? "yes" : "no");
-  std::printf("eta mode: %s, objective: sigma68 + 2 |median| (GeV), reference: jFEX_MET\n", etaModeStr.c_str());
+  std::printf("eta mode: %s, arith: %s, met stage: %s, objective: sigma68 + 2 |median| (GeV), reference: jFEX_MET\n", etaModeStr.c_str(), arithStr.c_str(), metStage.c_str());
 
   std::map<Counts, Stats> cache;
   long nEval = 0;
