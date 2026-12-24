@@ -1,11 +1,160 @@
 # L1CALOAODAnalysis
 Dev directory for the correction of the met 
 
-# \plot
+# jFEX MET pile-up study (L1Calo, Phase 2)
 
-Directory for plotting tree information for the MET, jFEXTowers, rates
+Tools to study and optimise the pile-up subtraction of the jFEX MET algorithm, outside Athena.
+The core is a C++ replica of the firmware emulation (`include/JFexPuReplica.h`) that reproduces the
+`jFEX_MET` branch of the `MetTree` written by `jFEXMet.cxx`, followed by a rate-matched scan of the pile-up
+thresholds built on top of it.
 
-_____________________________________
+Everything is plain C++17 plus ROOT macros. No Athena is needed once the `MetTree` files exist.
+
+## Validated result
+
+On 2000 events of the data HighMu sample (emulated towers `jTower`, `dojFex=True`, thresholds of the job log),
+the replica compared to `jFEX_MET` gives:
+
+| Model | sigma68 of (replica - jFEX_MET) |
+|---|---|
+| no pile-up correction | 16.5 GeV |
+| float algorithm of the repo tool (`jFEXPileUpTool`) | 1.6 to 2.5 GeV |
+| firmware integer pile-up only | 0.24 GeV |
+| + integer cos/sin and TOB quantisation (full model) | 0.000 GeV, mean abs diff 4 MeV, 100 % of events within 0.5 GeV |
+
+At TOB level, modules 1 to 4 are exact for 100 % of the components. Modules 0 and 5 (forward) are exact for
+99.6 %; the 59 remaining components out of 48000 differ by exactly one quantisation step (200 MeV), from a
+sub-MeV difference before the floor. They are not caused by the pile-up weights (checked against the
+coolinit).
+
+The threshold fit started from the job thresholds does not move: the minimum is unique and sits at
+EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80 (counts, low/high).
+
+## What the model does
+
+It follows the firmware emulation (`jFEXFPGA`, `jFEXPileupAndNoise`, `jFEXmetAlgo`, `jFEXFormTOBs`,
+`jFexMETRoI_v1`), not the float `jFEXPileUpTool` of the repo.
+
+Pile-up stage (integers, constants of `FEXAlgoSpaceDefs.h`: `pu_AreaINV = 6`, `pu_Area = 11`, `pu_rhoLUT = 20`):
+- count = Et / 25 MeV (LAr) or Et / 500 MeV (Tile); selection value v = (count * InverseWeight) >> 6;
+- a tower enters rho if low < v < high (strict), per threshold group;
+- rho = (sum * rhoDivLUT(n)) >> 20, with rhoDivLUT(n) = int(2^20 / n), and 2^20 - 1 for n = 1;
+- subtracted Et = Et - ((rho * PileUpWeight) >> 11) * granularity, values <= 0 set to 0;
+- PileUpWeight = round(w * 2048), InverseWeight = round(64 / w), with w from `simID_weights.txt`.
+  The MET noise cuts are 0 in the DB when `PileUpCorrectionMET = 1`, so no extra cut is applied;
+- region by integer eta index (< 15 Tile, < 16 HEC overlap, < 32 rest, >= 32 FCAL); the HEC towers of the
+  HAD2 region use the HadHec pair.
+
+MET stage:
+- tower Et summed per block (module x FPGA 0 or 3), weighted by round(cos(phi) * 512) and round(sin(phi) * 512);
+- block component X = sum >> 9, then TOB value floor(X / 200 MeV); Ex = -hemisphere * tobEx * 200 MeV,
+  hemisphere = +1 (FPGA 0) and -1 (FPGA 3);
+- FCAL (|eta| > 3.2, towers of 0.4 in phi): the angle is the centre of the 0.4 bin,
+  `int(iPhi / 4) * pi/8 + pi/16`, not the tower phi.
+
+Geometry: phi rows of 0.1; MET only for FPGA 0 and 3 (the third physical FPGA is the exact complement of
+FPGA 0).
+
+## Layout
+
+```
+include/JFexPuReplica.h   the replica (header only, namespace jfexpu)
+replica/                  closure tests, threshold fit, toy tests (Makefile)
+scan/                     rate-matched threshold scan (Makefile, run_scan.sh)
+macros/                   ROOT plotting macros (ATLAS style)
+docs/                     patches to add branches to jFEXMet
+```
+
+### include/JFexPuReplica.h
+- `jfexpu::Weights`: reads `simID_weights.txt` (lines `SimID_source weight`).
+- `jfexpu::TowerSet`: stores the towers of many events; `metGeV(...)` is the float model of the repo tool,
+  `metGeVFw(...)` is the firmware model. `FwMetOpts` selects the MET stage:
+  `intTrig` (integer cos/sin and `>> 9`), `tobQuant` (TOB floor, `resMeV`), `fwdAngle` (1 = FCAL bin centre,
+  default and validated), `hemiFlip`. The full model is `intTrig = tobQuant = true`, `resMeV = 200`.
+- `EtaMode::Fixed` is the correct one for the resim (the `Buggy` mode reproduces an int/float eta bug of the
+  float repo tool and is only kept for comparison).
+- `blockComponents(...)` returns Ex, Ey per block, to compare with the TOBs.
+- `runCounts()` gives the thresholds of the job (EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80).
+
+### replica/
+Build with `make closure_fw closure_tob fit_thresholds_hw` (needs ROOT, `root-config` in the path).
+`make check` runs the toy tests without ROOT.
+
+| Program | Purpose |
+|---|---|
+| `closure_fw` | MET closure vs `jFEX_MET`: no correction, float tool, firmware pile-up, + integer trig, + TOB floor at several resolutions. The last rows are the full model. |
+| `closure_tob` | Closure per TOB (needs the `jFEX_tob_*` branches, see `docs/`): per module and FPGA, angle variants, list of non-exact TOBs with the distance of the unquantised value to the 200 MeV boundary. |
+| `fit_thresholds_hw` | Coordinate descent on the 8 thresholds (train on even events, validation on odd events), sensitivity table, thresholds for the coolinit. Defaults: `--eta-mode fixed --arith fw --met-stage tob`. Used on a Z sample it is a check of the replica (the minimum must be at the job thresholds), not an optimisation of pile-up. |
+| `closure_jfex` | Older closure with the float model, kept for comparison. |
+| `crosscheck_jfex` | Replica MET from a text file of towers (no ROOT). |
+| `test_fw`, `test_met` | Toy tests of the integer arithmetic and of the MET stage. |
+
+Example:
+```
+cd replica
+make closure_fw closure_tob fit_thresholds_hw
+./closure_fw   FILE.root --prefix jTower --weights simID_weights.txt --max-events 2000
+./closure_tob  FILE.root --prefix jTower --weights simID_weights.txt --max-events 2000
+./fit_thresholds_hw FILE.root --prefix jTower --weights simID_weights.txt --max-events 2000
+```
+
+### scan/
+Rate-matched optimisation: for each candidate set of thresholds, the MET cut is chosen so that the
+ZeroBias rate equals the reference rate, and the figure of merit is the efficiency on Z->mumu in a window of
+dimuon pT. The train/validation split is by event parity, the reported rate is the one on the validation half.
+The scan uses the validated firmware model (`ScanSetup::met`).
+- `scan_jfex`: the scan (needs ROOT), options `--zb-file`, `--z-file`, `--weights`, `--prefix`, `--ref`,
+  `--ref-threshold`, `--coolinit-in`, `--coolinit-out`, `--out-csv`, `--pt-lo`, `--pt-hi`,
+  `--zb-pass-branch`, `--max-events`. It writes the best thresholds into a copy of `JfexSystemSettings.coolinit`.
+- `run_scan.sh`: builds and runs it, settings through environment variables.
+- `scan_demo`: toy-data test of the scan, no ROOT (`make check`).
+
+The scan has not been run on real data yet: it needs a ZeroBias sample at the same pile-up as the Z sample.
+
+### macros/
+ROOT macros, run with ACLiC from a directory that contains `AtlasStyle.C`, `AtlasUtils.C`, `AtlasLabels.C`
+(the macros that use the replica, `closure_diff.C` and `tail_events.C`, include `JFexPuReplica.h`: copy it next to them or add `gSystem->AddIncludePath("-I../include")` before compiling).
+
+| Macro | Content |
+|---|---|
+| `closure_diff.C` | Replica vs `jFEX_MET`: scatter, difference vs MET and vs mu, ratio, difference distributions (full, +-3 GeV, +-0.5 GeV), difference vs average. Default `paramSet = "fw"`: full model against pile-up only. |
+| `plot_MET_basic.C` | MET vs mu, spread, fraction above a threshold, rate curves, mu vs average mu. |
+| `plot_towers.C` | Et/w distributions, rho vs eta, eta-phi maps, sum Et vs mu, tower multiplicity. |
+| `plot_weights.C` | Weights w vs eta, phi, SimID; zero-weight map. |
+| `plot_turnon.C` | Turn-on curves from the booked histograms (denominator = dimuon pT). |
+| `compare_data_emul.C` | Data towers vs emulated towers, tower by tower. |
+| `overlay_samples.C` | Overlay of the key plots for several samples with a ratio panel. |
+| `tail_events.C` | Module/FPGA consistency of the stored towers, and analysis of the events where the replica and `jFEX_MET` differ. Uses the full firmware model by default (tail: difference above 0.5 GeV, bulk below 0.1 GeV; `arith = "float"` gives the old model). |
+
+### docs/
+- `jFEXMet_extra_branches.patch`: extra tower branches (`jTower_module`, `jTower_fpga`, `jTower_isSat`, global
+  eta/phi), `DiMuonPt` and `DiMuonMass`.
+- `jFEXMet_tob_branches.txt`: branches per TOB (`jFEX_tob_module`, `_fpga`, `_exMeV`, `_eyMeV`, `_exRaw`,
+  `_eyRaw`, `_res`, `_scale`, `_sat`), needed by `closure_tob`.
+
+## Input: the MetTree
+
+Written by `jFEXMet.cxx`. Branches used:
+- towers, prefix `jTower` (emulated, all events) or `jTower_data` (hardware, prescaled):
+  `<prefix>_et_MeV`, `_eta`, `_phi`, `_calosource`, `_SimID`;
+- `jFEX_MET` (sum of the TOBs of `L1_jFexMETRoI`), `ActualMu`, `AverageMu`, `DiMuonPt` (MeV);
+- optional: `jTower_module`, `jTower_fpga`, `jFEX_tob_*`, `PassZB`.
+
+`jTower_isCore` is always 1 in the files used so far, so it cannot be used to separate core and halo towers.
+
+## Caveats
+- The replica reproduces `jFEX_MET` when the sample was produced with `dojFex = True` (resim) and the thresholds
+  of the job. For another configuration, give the thresholds with `--start` (fit) or edit `runCounts()`.
+- The ROOT programs were validated by running them on data (closure_fw, closure_tob, fit_thresholds_hw,
+  closure_diff); `scan_jfex` and the other macros were only checked by reading and by syntax.
+- Units: thresholds are in counts (25 MeV LAr, 500 MeV Tile), as in `JfexSystemSettings.coolinit`.
+
+## Next steps
+- Run the scan with a ZeroBias sample (same pile-up as the Z sample), then at mu around 60 and 140.
+- Pile-up weights w_i: parametrisation by eta ring, then scan (fixed point: PileUpWeight 16 bits, InverseWeight).
+- Cross-check in Athena: resim with the optimised coolinit and comparison with the replica prediction.
+
+## Examples
 .L plot_weights.C
 - plot_weights("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_highPU2026_ZMMweights","MetTree","jTower",20)
 _____________________________________

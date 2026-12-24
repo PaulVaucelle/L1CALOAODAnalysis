@@ -12,8 +12,12 @@
 //     plus a table of the largest differences. A tail that has more saturated towers, a higher mu or
 //     a particular MET points to a cause (saturation, noise cut, thresholds).
 //
-// The replica is JFexPuReplica.h (same directory): thresholds printed by the job that made the sample
-// (EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80), eta mode buggy by default.
+// The replica is JFexPuReplica.h: thresholds printed by the job that made the sample
+// (EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80). Default model: the validated firmware
+// model (integer pile-up + integer MET stage with TOB floor 200 MeV, eta fixed), which reproduces jFEX_MET
+// to a few MeV on data HighMu. The tail is then every event with |diff| > 0.5 GeV (should be almost empty)
+// and the bulk |diff| < 0.1 GeV. With arith = "float" the old model of the repo tool is used (set
+// etaMode "buggy", tailCut 10, bulkCut 3 to get the former behaviour).
 //
 // Plots (png and pdf, suffix _emulated): 1_tail_vs_bulk (normalised distributions), 2_diff_vs_nSat.
 //
@@ -29,12 +33,14 @@
 //   filename, weightsPath, outdir, treeName
 //   prefix      jTower (the module, fpga and saturation branches only exist for this prefix)
 //   maxEntries  number of entries read (default 2000, <= 0: all)
-//   tailCut     |diff| above which an event is in the tail, GeV (default 10)
-//   bulkCut     |diff| below which an event is in the bulk, GeV (default 3)
-//   etaMode     "buggy" (default) or "fixed"
+//   tailCut     |diff| above which an event is in the tail, GeV (default 0.5)
+//   bulkCut     |diff| below which an event is in the bulk, GeV (default 0.1)
+//   etaMode     "fixed" (default, correct for the resim) or "buggy"
 //   hecMode     "none" (default), "overlap" or "all" (see JFexPuReplica.h)
 //   regionMode  "float" (default) or "intabs"
 //   line2, line3  text lines under "ATLAS Internal"
+//   arith       "fw" (default, firmware integer model) or "float" (old repo tool model)
+//   metStage    with arith "fw": "tob" (default: integer cos/sin and TOB floor), "trig" or "plain"
 
 #include <algorithm>
 #include <cmath>
@@ -148,9 +154,9 @@ void overlay(const std::vector<double>& bulk, const std::vector<double>& tail, c
 
 void tail_events(const char* filename, const char* weightsPath, const char* outdir = "plots_tail",
                  const char* treeName = "MetTree", const char* prefix = "jTower", long maxEntries = 2000,
-                 double tailCut = 10., double bulkCut = 3., const char* etaMode = "buggy", const char* hecMode = "none",
+                 double tailCut = 0.5, double bulkCut = 0.1, const char* etaMode = "fixed", const char* hecMode = "none",
                  const char* regionMode = "float", const char* line2 = "#sqrt{s} = 13.6 TeV",
-                 const char* line3 = "Data 2026") {
+                 const char* line3 = "Data 2026", const char* arith = "fw", const char* metStage = "tob") {
   using namespace tail_events_ns;
   SetAtlasStyle();
   gSystem->mkdir(outdir, true);
@@ -249,9 +255,24 @@ void tail_events(const char* filename, const char* weightsPath, const char* outd
   const jfexpu::RegionMode rm = (std::string(regionMode) == "intabs") ? jfexpu::RegionMode::IntAbs : jfexpu::RegionMode::Float;
   const std::string hm = hecMode;
   const jfexpu::HecMode hecm = (hm == "overlap") ? jfexpu::HecMode::Overlap : (hm == "all") ? jfexpu::HecMode::All : jfexpu::HecMode::None;
-  const jfexpu::Params p = jfexpu::dbCountsToMeV(jfexpu::runCounts());
-  const std::vector<double> met = ts.metGeV(&p, em, rm, hecm);
-  std::printf("\nreplica: run counts, eta %s, region %s, hec %s\n", etaMode, regionMode, hecMode);
+  std::vector<double> met;
+  if (std::string(arith) == "fw") {
+    // validated model: firmware integer pile-up (thresholds in counts) + MET stage
+    const jfexpu::Params p = jfexpu::runCounts();
+    jfexpu::FwMetOpts fo;
+    const std::string ms = metStage;
+    fo.intTrig = (ms == "trig" || ms == "tob");
+    fo.tobQuant = (ms == "tob");
+    fo.resMeV = 200;
+    fo.fwdAngle = 1;
+    met = ts.metGeVFw(&p, em, rm, -1, fo);
+    std::printf("\nreplica: firmware model, met stage %s, run counts, eta %s, region %s\n", metStage, etaMode, regionMode);
+  } else {
+    // old float model of the repo tool (jFEXPileUpTool), kept for comparison
+    const jfexpu::Params p = jfexpu::dbCountsToMeV(jfexpu::runCounts());
+    met = ts.metGeV(&p, em, rm, hecm);
+    std::printf("\nreplica: float repo tool, run counts, eta %s, region %s, hec %s\n", etaMode, regionMode, hecMode);
+  }
 
   Group tail, bulk, all;
   std::vector<EventInfo> used;
@@ -265,10 +286,12 @@ void tail_events(const char* filename, const char* weightsPath, const char* outd
     if (std::fabs(e.diff) > tailCut) tail.add(e);
     else if (std::fabs(e.diff) < bulkCut) bulk.add(e);
   }
-  std::printf("\ncheck 2: tail (|diff| > %.0f GeV) against bulk (|diff| < %.0f GeV)\n", tailCut, bulkCut);
+  std::printf("\ncheck 2: tail (|diff| > %.2f GeV) against bulk (|diff| < %.2f GeV)\n", tailCut, bulkCut);
   printGroup("all", all);
   printGroup("bulk", bulk);
   printGroup("tail", tail);
+  if (tail.n() == 0)
+    std::printf("  no event in the tail: the replica reproduces jFEX_MET within %.2f GeV for all %zu events\n", tailCut, all.n());
 
   std::vector<EventInfo> sorted = used;
   std::sort(sorted.begin(), sorted.end(), [](const EventInfo& a, const EventInfo& b) { return std::fabs(a.diff) > std::fabs(b.diff); });
