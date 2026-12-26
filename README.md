@@ -1,6 +1,3 @@
-# L1CALOAODAnalysis
-Dev directory for the correction of the met 
-
 # jFEX MET pile-up study (L1Calo, Phase 2)
 
 Tools to study and optimise the pile-up subtraction of the jFEX MET algorithm, outside Athena.
@@ -74,6 +71,7 @@ docs/                     patches to add branches to jFEXMet
 - `EtaMode::Fixed` is the correct one for the resim (the `Buggy` mode reproduces an int/float eta bug of the
   float repo tool and is only kept for comparison).
 - `blockComponents(...)` returns Ex, Ey per block, to compare with the TOBs.
+- `rhoBlocks(...)` returns the integer rho and the number of towers in the window for each block and region.
 - `runCounts()` gives the thresholds of the job (EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80).
 
 ### replica/
@@ -105,7 +103,8 @@ dimuon pT. The train/validation split is by event parity, the reported rate is t
 The scan uses the validated firmware model (`ScanSetup::met`).
 - `scan_jfex`: the scan (needs ROOT), options `--zb-file`, `--z-file`, `--weights`, `--prefix`, `--ref`,
   `--ref-threshold`, `--coolinit-in`, `--coolinit-out`, `--out-csv`, `--pt-lo`, `--pt-hi`,
-  `--zb-pass-branch`, `--max-events`. It writes the best thresholds into a copy of `JfexSystemSettings.coolinit`.
+  `--zb-pass-branch` (PassZB, a vector<bool>), `--zb-mu-lo/--zb-mu-hi` and `--z-mu-lo/--z-mu-hi` (window on ActualMu, to
+  compare the two samples at the same pile-up), `--max-events`. It writes the best thresholds into a copy of `JfexSystemSettings.coolinit`.
 - `run_scan.sh`: builds and runs it, settings through environment variables.
 - `scan_demo`: toy-data test of the scan, no ROOT (`make check`).
 
@@ -120,6 +119,7 @@ ROOT macros, run with ACLiC from a directory that contains `AtlasStyle.C`, `Atla
 | `closure_diff.C` | Replica vs `jFEX_MET`: scatter, difference vs MET and vs mu, ratio, difference distributions (full, +-3 GeV, +-0.5 GeV), difference vs average. Default `paramSet = "fw"`: full model against pile-up only. |
 | `plot_MET_basic.C` | MET vs mu, spread, fraction above a threshold, rate curves, mu vs average mu. |
 | `plot_towers.C` | Et/w distributions, rho vs eta, eta-phi maps, sum Et vs mu, tower multiplicity. |
+| `plot_rho_vs_mu.C` | Pile-up density rho of the firmware model (`rhoBlocks`) vs ActualMu, per region (EM, HAD1, HAD2, HAD3, FCAL) and per module, number of towers in the window, rho distributions at low and high mu, linear fits. |
 | `plot_weights.C` | Weights w vs eta, phi, SimID; zero-weight map. |
 | `plot_turnon.C` | Turn-on curves from the booked histograms (denominator = dimuon pT). |
 | `compare_data_emul.C` | Data towers vs emulated towers, tower by tower. |
@@ -154,29 +154,40 @@ Written by `jFEXMet.cxx`. Branches used:
 - Pile-up weights w_i: parametrisation by eta ring, then scan (fixed point: PileUpWeight 16 bits, InverseWeight).
 - Cross-check in Athena: resim with the optimised coolinit and comparison with the replica prediction.
 
-## Examples
+## Examples 
+____________________________
+make closure_tob
+
+./closure_tob /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --prefix jTower --max-events 2000
+____________________________
+
+g++ -O2 -std=c++17 -ffp-contract=off closure_fw.cxx -o closure_fw $(root-config --cflags --libs)
+ ./closure_fw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
+ 
+ ./closure_fw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
+
+ ./closure_fw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu140.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
+
+ ./closure_fw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu200.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
+
+____________________________________
 .L plot_weights.C
 - plot_weights("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_highPU2026_ZMMweights","MetTree","jTower",20)
 _____________________________________
 g++ -O2 -std=c++17 -ffp-contract=off fit_thresholds_hw.cxx -o fit_thresholds_hw $(root-config --cflags --libs)
 
-./fit_thresholds_hw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root --prefix jTower --max-events 2000 --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --arith fw --eta-mode fixed --no-fit
-
-./fit_thresholds_hw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root --prefix jTower --max-events 4000 --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --arith fw --eta-mode buggy --no-fit
-
-./fit_thresholds_hw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu140_ZMM.root --prefix jTower --max-events 4000 --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --arith fw --eta-mode buggy --no-fit
-
-./fit_thresholds_hw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu200_ZMM.root --prefix jTower --max-events 4000 --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --arith fw --eta-mode buggy --no-fit
+./fit_thresholds_hw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root --prefix jTower --max-events 2000 --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --eta-mode fixed --arith fw --met-stage tob
 
 ____________________________________
+
 .L closure_diff.C
 - closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_highPU2026_ZMM_closure","MetTree","jTower",4000,"fw")
 
-- closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_highPU2026_ZMM_closure","MetTree","jTower",4000,"fw")
+- closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_AvePU2026_ZMM_closure","MetTree","jTower",4000,"fw")
 
-- closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu140_ZMM.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","./plots_MC_mu140_zmm_closure","MetTree","jTower",4000,"fw")
+- closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu140.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","./plots_MC_mu140_zmm_closure","MetTree","jTower",4000,"fw")
 
-- closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu200_ZMM.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","./plots_MC_mu200_zmm_closure","MetTree","jTower",4000,"fw")
+- closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu200.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","./plots_MC_mu200_zmm_closure","MetTree","jTower",4000,"fw")
 
 ____________________________________
 .L compare_data_emul.C
@@ -191,27 +202,25 @@ ___________________________________
 
 ./closure_jfex /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
 
+./closure_jfex /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu140.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
 
-./closure_jfex /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu140_ZMM.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
-
-./closure_jfex /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu200_ZMM.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
+./closure_jfex /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu200.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
 ______________________
-
 
 .L plot_towers.C
 - plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower_data","./plots_highPU2026_ZMM")
 
 - plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower_data","./plots_AvePU2026_ZMM")
 
-- plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu140_ZMM.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower","./plots_MC_mu140_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 140",25,500)
+- plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu140.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower","./plots_MC_mu140_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 140",25,500)
 
-- plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu200_ZMM.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower","./plots_MC_mu200_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 200",25,500)
+- plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu200.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower","./plots_MC_mu200_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 200",25,500)
 
 ___________________________
+!!!!!!!!!!!!!!OK !!!!!!!!!!!!!
 .L plot_MET_basic.C
 - plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root","plots_highPU2026_ZMM")
 - plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root","plots_AvePU2026_ZMM")
-- plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_data_HighPeakMu_LowerTh0.root","plots_HighPeakMu_Lower0")
-- plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu140_ZMM.root","plots_MC_mu140_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 140")
-- plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_mc2026_mu200_ZMM.root","plots_MC_mu200_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 200")
+- plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu140.root","plots_MC_mu140_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 140")
+- plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu200.root","plots_MC_mu200_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 200")
 _______________________________

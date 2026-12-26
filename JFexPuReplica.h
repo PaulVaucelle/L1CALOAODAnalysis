@@ -302,6 +302,42 @@ class TowerSet {
     eventMetGeVFw(m_evBegin[ev], m_evBegin[ev + 1], params, mode, rmode, opts, out);
   }
 
+  // rho of the firmware model for one event, per block (2 * module + phi half) and region, as used in
+  // the subtraction. rho and n must hold kBlocks * kRegions values, index block * kRegions + region.
+  //   rho : integer rho in "weighted counts" (value v = (count * InverseWeight) >> 6 units),
+  //         rho = (sum of v * rhoDivLUT(n)) >> 20, 0 if n == 0
+  //   n   : number of towers inside the (low, high) window of the block and region
+  // The energy subtracted from a tower is ((rho * PileUpWeight) >> 11) * granularity (25 MeV, 500 MeV in Tile).
+  void rhoBlocks(std::size_t ev, const Params* p, EtaMode mode, RegionMode rmode, long long* rho, long long* n) const {
+    for (int i = 0; i < kBlocks * kRegions; ++i) {
+      rho[i] = 0;
+      n[i] = 0;
+    }
+    if (!p) return;
+    long long sum[kBlocks * kRegions] = {0};
+    for (std::size_t k = m_evBegin[ev]; k < m_evBegin[ev + 1]; ++k) {
+      const Tower& t = m_towers[k];
+      int lower = p->low[t.group];
+      int upper = p->high[t.group];
+      if (t.group == G_HAD_LAR && regionOf(t, rmode) == HAD2) {
+        lower = p->hecLow;
+        upper = p->hecHigh;
+      }
+      const int v = (t.cnt * t.areaInv) / (1 << 6);
+      if (v > lower && v < upper) {
+        const unsigned char mask = (mode == EtaMode::Buggy) ? t.maskBuggy : t.maskFixed;
+        for (int m = 0; m < kModules; ++m) {
+          if ((mask >> m) & 1) {
+            const int idx = (t.half + 2 * m) * kRegions + regionOf(t, rmode);
+            sum[idx] += v;
+            n[idx] += 1;
+          }
+        }
+      }
+    }
+    for (int i = 0; i < kBlocks * kRegions; ++i) rho[i] = (n[i] > 0) ? (sum[i] * rhoDivLut(n[i])) / (1LL << 20) : 0;
+  }
+
   // Firmware like arithmetic (jFEXPileupAndNoise::CalculatePileup / SubtractPileup, constants of
   // FEXAlgoSpaceDefs.h: pu_AreaINV = 6, pu_Area = 11, pu_rhoLUT = 20).
   // params are in COUNTS here (25 MeV LAr, 500 MeV Tile), exactly the values of the coolinit;

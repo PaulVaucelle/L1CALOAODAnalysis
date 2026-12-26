@@ -43,7 +43,7 @@ struct Options {
   std::string zbFile, zbTree = "MetTree", zFile, zTree = "MetTree";
   std::string prefix = "jTower", weights;
   std::string dimuonBranch = "DiMuonPt";  // double, MeV (m_diMuonPt in jFEXMet.cxx)
-  std::string zbPassBranch;               // optional, scalar bool branch (e.g. PassZB)
+  std::string zbPassBranch;               // optional, vector<bool> branch, first element used (e.g. PassZB)
   std::string ref = "db";
   std::string refThresholds = "50";
   std::string eta = "fixed";
@@ -54,6 +54,9 @@ struct Options {
   long maxEvents = 0;  // per sample, 0 = all
   int maxIter = 30, step = 4, maxCount = 255, larMev = 25, tileMev = 500;
   double ptLo = 30.0, ptHi = 100.0;
+  // window on ActualMu (first element), applied to the ZeroBias and to the Z sample separately;
+  // hi <= lo means no cut. Use it to compare samples at the same pile-up.
+  double zbMuLo = 0.0, zbMuHi = 0.0, zMuLo = 0.0, zMuHi = 0.0;
 };
 
 bool parse(int argc, char** argv, Options& o) {
@@ -84,6 +87,10 @@ bool parse(int argc, char** argv, Options& o) {
     else if (k == "--tile-mev") o.tileMev = std::atoi(v.c_str());
     else if (k == "--pt-lo") o.ptLo = std::atof(v.c_str());
     else if (k == "--pt-hi") o.ptHi = std::atof(v.c_str());
+    else if (k == "--zb-mu-lo") o.zbMuLo = std::atof(v.c_str());
+    else if (k == "--zb-mu-hi") o.zbMuHi = std::atof(v.c_str());
+    else if (k == "--z-mu-lo") o.zMuLo = std::atof(v.c_str());
+    else if (k == "--z-mu-hi") o.zMuHi = std::atof(v.c_str());
     else {
       std::cerr << "unknown option " << k << "\n";
       return false;
@@ -101,7 +108,7 @@ bool parse(int argc, char** argv, Options& o) {
 // with that flag false are skipped.
 bool load(const std::string& files, const std::string& treeName, const std::string& prefix,
           const std::string& dimuonBranch, const std::string& passBranch, long maxEvents,
-          const jfexpu::Weights& weights, jfexpu::Sample& out) {
+          double muLo, double muHi, const jfexpu::Weights& weights, jfexpu::Sample& out) {
   TChain chain(treeName.c_str());
   for (const auto& f : split(files, ',')) chain.Add(f.c_str());
   if (chain.GetEntries() <= 0) {
@@ -116,8 +123,11 @@ bool load(const std::string& files, const std::string& treeName, const std::stri
   TTreeReaderArray<int> simId(reader, (prefix + "_SimID").c_str());
   TTreeReaderValue<double>* pt = nullptr;
   if (!dimuonBranch.empty()) pt = new TTreeReaderValue<double>(reader, dimuonBranch.c_str());
-  TTreeReaderValue<bool>* pass = nullptr;
-  if (!passBranch.empty()) pass = new TTreeReaderValue<bool>(reader, passBranch.c_str());
+  TTreeReaderValue<std::vector<bool>>* pass = nullptr;  // PassZB is a vector<bool> in jFEXMet.cxx
+  if (!passBranch.empty()) pass = new TTreeReaderValue<std::vector<bool>>(reader, passBranch.c_str());
+  const bool useMu = (muHi > muLo);
+  TTreeReaderArray<float>* mu = nullptr;  // ActualMu is a vector<float>, first element used
+  if (useMu) mu = new TTreeReaderArray<float>(reader, "ActualMu");
   if (maxEvents > 0) reader.SetEntriesRange(0, maxEvents);
 
   long nRead = 0, nKept = 0;
@@ -126,11 +136,18 @@ bool load(const std::string& files, const std::string& treeName, const std::stri
       std::cerr << "problem reading entry " << nRead << " (branch name or type mismatch?)\n";
       delete pt;
       delete pass;
+      delete mu;
       return false;
     }
     ++nRead;
     if (etMeV.GetSize() == 0) continue;  // e.g. prescaled data towers: no tower in this event
-    if (pass && !**pass) continue;
+    if (pass && (**pass).empty()) continue;
+    if (pass && !(**pass)[0]) continue;
+    if (useMu) {
+      if (mu->GetSize() == 0) continue;
+      const double m = (*mu)[0];
+      if (m < muLo || m >= muHi) continue;
+    }
     double ptGeV = -1.0;
     if (pt) {
       ptGeV = **pt / 1000.0;
@@ -144,6 +161,7 @@ bool load(const std::string& files, const std::string& treeName, const std::stri
   }
   delete pt;
   delete pass;
+  delete mu;
   std::printf("  %-40s read %ld entries, kept %ld events, %zu towers (~%.0f MB)\n", files.c_str(),
               nRead, nKept, out.ts.nTowers(),
               static_cast<double>(out.ts.nTowers()) * sizeof(jfexpu::Tower) / 1.0e6);
@@ -195,8 +213,8 @@ int main(int argc, char** argv) {
 
   std::printf("Loading samples\n");
   jfexpu::Sample zb, z;
-  if (!load(o.zbFile, o.zbTree, o.prefix, "", o.zbPassBranch, o.maxEvents, weights, zb)) return 1;
-  if (!load(o.zFile, o.zTree, o.prefix, o.dimuonBranch, "", o.maxEvents, weights, z)) return 1;
+  if (!load(o.zbFile, o.zbTree, o.prefix, "", o.zbPassBranch, o.maxEvents, o.zbMuLo, o.zbMuHi, weights, zb)) return 1;
+  if (!load(o.zFile, o.zTree, o.prefix, o.dimuonBranch, "", o.maxEvents, o.zMuLo, o.zMuHi, weights, z)) return 1;
   if (zb.ts.nDuplicates() + z.ts.nDuplicates())
     std::printf("warning: %zu duplicated towers dropped\n", zb.ts.nDuplicates() + z.ts.nDuplicates());
   if (zb.ts.nMissingWeights() + z.ts.nMissingWeights())
