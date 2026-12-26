@@ -119,7 +119,7 @@ ROOT macros, run with ACLiC from a directory that contains `AtlasStyle.C`, `Atla
 | `closure_diff.C` | Replica vs `jFEX_MET`: scatter, difference vs MET and vs mu, ratio, difference distributions (full, +-3 GeV, +-0.5 GeV), difference vs average. Default `paramSet = "fw"`: full model against pile-up only. |
 | `plot_MET_basic.C` | MET vs mu, spread, fraction above a threshold, rate curves, mu vs average mu. |
 | `plot_towers.C` | Et/w distributions, rho vs eta, eta-phi maps, sum Et vs mu, tower multiplicity. |
-| `plot_rho_vs_mu.C` | Pile-up density rho of the firmware model (`rhoBlocks`) vs ActualMu, per region (EM, HAD1, HAD2, HAD3, FCAL) and per module, number of towers in the window, rho distributions at low and high mu, linear fits. |
+| `plot_rho_vs_mu.C` | Pile-up density rho of the firmware model (`rhoBlocks`) vs ActualMu, per region (EM, HAD1, HAD2, HAD3, FCAL) and per module, number of towers in the window, rho distributions at low and high mu, linear fits, and rho vs mu for several threshold sets (argument `thresholdSets`). |
 | `plot_weights.C` | Weights w vs eta, phi, SimID; zero-weight map. |
 | `plot_turnon.C` | Turn-on curves from the booked histograms (denominator = dimuon pT). |
 | `compare_data_emul.C` | Data towers vs emulated towers, tower by tower. |
@@ -153,8 +153,12 @@ Written by `jFEXMet.cxx`. Branches used:
 - Run the scan with a ZeroBias sample (same pile-up as the Z sample), then at mu around 60 and 140.
 - Pile-up weights w_i: parametrisation by eta ring, then scan (fixed point: PileUpWeight 16 bits, InverseWeight).
 - Cross-check in Athena: resim with the optimised coolinit and comparison with the replica prediction.
-
 ## Examples 
+
+____________________________
+.L plot_rho_vs_mu.C
+
+plot_rho_vs_mu("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_HighPu2026_ZMM_rho", "MetTree", "jTower", -1)
 ____________________________
 make closure_tob
 

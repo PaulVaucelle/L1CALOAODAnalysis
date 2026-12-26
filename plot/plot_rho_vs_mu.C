@@ -20,6 +20,8 @@
 //   2_nWindow_vs_mu           mean number of towers inside the (low, high) window per block, same layout
 //   3_rho_<region>_per_module rho vs mu for each of the six modules, one plot per region with entries
 //   4_rho_distribution_<mu>   distribution of rho per region in a low and a high mu slice (4a, 4b) to see the width
+//   5_rho_<region>_thresholds rho vs mu for several threshold sets overlaid (see thresholdSets), one plot per region,
+//                             with a linear fit; this shows how the choice of the window changes the mu dependence
 // The fit results (offset and slope per region) are printed.
 //
 // Run (compiled with ACLiC, same directory as AtlasStyle.C, AtlasUtils.C, AtlasLabels.C and JFexPuReplica.h, or add
@@ -32,6 +34,10 @@
 //   maxEntries  number of entries read (default 20000, <= 0: all)
 //   line2, line3, line4  text lines under "ATLAS Internal"
 //   tag         optional extra suffix for the file names
+//   thresholdSets  sets of thresholds (counts) for plot 5, separated by ';', each "name:a,b,c,d,e,f,g,h[,i,j]" with
+//               a,b = low,high EM; c,d = HadTrex; e,f = HadLar; g,h = FCAL; i,j = HadHec (default 16,36).
+//               Default: the job log, EM low 10, EM low 0 and a wide window (EM 0/200, HadLar 0/200, FCAL 0/200).
+//               Plots 1 to 4 always use the first set (the job log by default).
 
 #include <algorithm>
 #include <cmath>
@@ -105,12 +111,58 @@ TProfile* makeProfile(const std::string& name, double muLo, double muHi, int col
   return p;
 }
 
+struct ThrSet {
+  std::string name;
+  jfexpu::Params p;
+};
+
+// "name:a,b,c,d,e,f,g,h[,i,j];name2:..." -> sets; returns false on a malformed entry
+bool parseSets(const std::string& spec, std::vector<ThrSet>& out) {
+  std::size_t pos = 0;
+  while (pos < spec.size()) {
+    std::size_t end = spec.find(';', pos);
+    if (end == std::string::npos) end = spec.size();
+    const std::string item = spec.substr(pos, end - pos);
+    pos = end + 1;
+    if (item.empty()) continue;
+    const std::size_t colon = item.find(':');
+    if (colon == std::string::npos) return false;
+    ThrSet t;
+    t.name = item.substr(0, colon);
+    t.p = jfexpu::runCounts();
+    std::vector<int> v;
+    std::size_t q = colon + 1;
+    while (q <= item.size()) {
+      std::size_t c = item.find(',', q);
+      if (c == std::string::npos) c = item.size();
+      v.push_back(std::atoi(item.substr(q, c - q).c_str()));
+      q = c + 1;
+    }
+    if (v.size() != 8 && v.size() != 10) return false;
+    t.p.low[jfexpu::G_EM] = v[0];
+    t.p.high[jfexpu::G_EM] = v[1];
+    t.p.low[jfexpu::G_HAD_TREX] = v[2];
+    t.p.high[jfexpu::G_HAD_TREX] = v[3];
+    t.p.low[jfexpu::G_HAD_LAR] = v[4];
+    t.p.high[jfexpu::G_HAD_LAR] = v[5];
+    t.p.low[jfexpu::G_FCAL] = v[6];
+    t.p.high[jfexpu::G_FCAL] = v[7];
+    if (v.size() == 10) {
+      t.p.hecLow = v[8];
+      t.p.hecHigh = v[9];
+    }
+    out.push_back(t);
+  }
+  return !out.empty();
+}
+
 }  // namespace plot_rho_ns
 
 void plot_rho_vs_mu(const char* filename, const char* weightsPath, const char* outdir = "plots_rho",
                     const char* treeName = "MetTree", const char* prefix = "jTower", long maxEntries = 20000,
                     const char* line2 = "#sqrt{s} = 13.6 TeV", const char* line3 = "Data 2026",
-                    const char* line4 = "", const char* tag = "") {
+                    const char* line4 = "", const char* tag = "",
+                    const char* thresholdSets = "") {
   using namespace plot_rho_ns;
   using jfexpu::kBlocks;
   using jfexpu::kRegions;
@@ -165,7 +217,16 @@ void plot_rho_vs_mu(const char* filename, const char* weightsPath, const char* o
   if (ts.nMissingWeights())
     std::cout << "WARNING: " << ts.nMissingWeights() << " towers without weight (weight 0 used)" << std::endl;
 
-  const jfexpu::Params params = jfexpu::runCounts();
+  std::string spec = thresholdSets;
+  if (spec.empty())
+    spec = "job log:20,80,0,3,20,64,22,80,16,36;EM low 10:10,80,0,3,20,64,22,80,16,36;"
+           "EM low 0:0,80,0,3,20,64,22,80,16,36;wide window:0,200,0,3,0,200,0,200,16,36";
+  std::vector<ThrSet> sets;
+  if (!parseSets(spec, sets)) {
+    std::cerr << "ERROR: cannot parse thresholdSets '" << spec << "'" << std::endl;
+    return;
+  }
+  const jfexpu::Params params = sets[0].p;
   std::vector<EventRho> ev(mu.size());
   for (std::size_t i = 0; i < mu.size(); ++i) {
     long long rho[kBlocks * kRegions], n[kBlocks * kRegions];
@@ -223,8 +284,14 @@ void plot_rho_vs_mu(const char* filename, const char* weightsPath, const char* o
                                ? ";Actual #mu;Mean #rho per block [GeV]"
                                : ";Actual #mu;Mean number of towers in the window per block",
                            10, muLo, muHi);
-    frame->SetMinimum(0.);
-    frame->SetMaximum(1.9 * (ymax > 0 ? ymax : 1.));
+    if (which == 1) {
+      c->SetLogy();  // EM has ~50 towers in the window, the other regions a few
+      frame->SetMinimum(0.05);
+      frame->SetMaximum(300. * (ymax > 0 ? ymax : 1.));
+    } else {
+      frame->SetMinimum(0.);
+      frame->SetMaximum(1.9 * (ymax > 0 ? ymax : 1.));
+    }
     frame->Draw("AXIS");
     TLegend* leg = new TLegend(0.20, 0.50, 0.92, 0.50 + 0.045 * kRegions);
     leg->SetBorderSize(0);
@@ -276,7 +343,7 @@ void plot_rho_vs_mu(const char* filename, const char* weightsPath, const char* o
     frame->SetMinimum(0.);
     frame->SetMaximum(1.9 * ymax);
     frame->Draw("AXIS");
-    TLegend* leg = new TLegend(0.20, 0.58, 0.92, 0.70);
+    TLegend* leg = new TLegend(0.20, 0.45, 0.92, 0.60);
     leg->SetBorderSize(0);
     leg->SetFillStyle(0);
     leg->SetTextSize(0.026);
@@ -291,7 +358,7 @@ void plot_rho_vs_mu(const char* filename, const char* weightsPath, const char* o
     TLatex latex;
     latex.SetNDC();
     latex.SetTextSize(0.032);
-    latex.DrawLatexNDC(.20, .72 - 0.05, Form("Region %s", kRegionName[r]));
+    latex.DrawLatexNDC(.20, .70, Form("Region %s", kRegionName[r]));
     std::string nm = kRegionName[r];
     nm = nm.substr(0, nm.find(' '));
     save(c, outdir, "3_rho_" + nm + "_per_module");
@@ -310,7 +377,7 @@ void plot_rho_vs_mu(const char* filename, const char* weightsPath, const char* o
       for (int k = 0; k < kBlocks * kRegions; ++k)
         if (e.n[k] > 0) xmax = std::max(xmax, e.rho[k] * granMeV(k % kRegions) / 1000.0);
     if (xmax <= 0.) break;
-    TLegend* leg = new TLegend(0.55, 0.60, 0.92, 0.60 + 0.045 * kRegions);
+    TLegend* leg = new TLegend(0.40, 0.60, 0.93, 0.60 + 0.045 * kRegions);
     leg->SetBorderSize(0);
     leg->SetFillStyle(0);
     leg->SetTextSize(0.026);
@@ -351,6 +418,80 @@ void plot_rho_vs_mu(const char* filename, const char* weightsPath, const char* o
     latex.SetTextSize(0.032);
     latex.DrawLatexNDC(.20, .70, Form("%.0f #leq #mu < %.0f", lo, hi));
     save(c, outdir, sl == 0 ? "4a_rho_distribution_lowmu" : "4b_rho_distribution_highmu");
+  }
+
+  // ---- 5: rho vs mu for several threshold sets, one plot per region
+  if (sets.size() > 1) {
+    const int nS = static_cast<int>(sets.size());
+    const int setColor[8] = {kBlack, kRed + 1, kBlue + 1, kGreen + 2, kMagenta + 1, kOrange + 1, kCyan + 2, kGray + 2};
+    std::vector<std::vector<TProfile*>> ps(nS, std::vector<TProfile*>(kRegions, nullptr));
+    std::vector<std::vector<bool>> usedS(nS, std::vector<bool>(kRegions, false));
+    for (int si = 0; si < nS; ++si) {
+      for (int r = 0; r < kRegions; ++r) ps[si][r] = makeProfile(Form("p_set_%d_%d", si, r), muLo, muHi, setColor[si % 8]);
+      for (std::size_t i = 0; i < mu.size(); ++i) {
+        long long rho[kBlocks * kRegions], n[kBlocks * kRegions];
+        ts.rhoBlocks(i, &sets[si].p, jfexpu::EtaMode::Fixed, jfexpu::RegionMode::Float, rho, n);
+        for (int r = 0; r < kRegions; ++r) {
+          double sum = 0.;
+          int nb = 0;
+          for (int b = 0; b < kBlocks; ++b) {
+            const int k = b * kRegions + r;
+            if (n[k] > 0) {
+              sum += rho[k] * granMeV(r) / 1000.0;
+              ++nb;
+            }
+          }
+          if (nb > 0) {
+            ps[si][r]->Fill(mu[i], sum / nb);
+            usedS[si][r] = true;
+          }
+        }
+      }
+    }
+    for (int r = 0; r < kRegions; ++r) {
+      double ymax = 0.;
+      bool any = false;
+      for (int si = 0; si < nS; ++si)
+        if (usedS[si][r]) {
+          any = true;
+          ymax = std::max(ymax, ps[si][r]->GetMaximum() + ps[si][r]->GetBinError(ps[si][r]->GetMaximumBin()));
+        }
+      if (!any || ymax <= 0.) continue;
+      TCanvas* c = new TCanvas(Form("c_set_%d", r), "rho vs mu, threshold sets", 900, 750);
+      TH1D* frame = new TH1D(Form("frame_set_%d", r), ";Actual #mu;Mean #rho per block [GeV]", 10, muLo, muHi);
+      frame->SetMinimum(0.);
+      frame->SetMaximum(2.0 * ymax);
+      frame->Draw("AXIS");
+      TLegend* leg = new TLegend(0.20, 0.52, 0.92, 0.52 + 0.045 * nS);
+      leg->SetBorderSize(0);
+      leg->SetFillStyle(0);
+      leg->SetTextSize(0.026);
+      for (int si = 0; si < nS; ++si) {
+        if (!usedS[si][r]) continue;
+        TProfile* p = ps[si][r];
+        TF1* fit = new TF1(Form("fit_set_%d_%d", si, r), "pol1", muLo, muHi);
+        fit->SetLineColor(setColor[si % 8]);
+        fit->SetLineStyle(2);
+        p->Fit(fit, "Q0");
+        p->Draw("SAME E1");
+        fit->Draw("SAME");
+        char buf[200];
+        std::snprintf(buf, sizeof(buf), "%s: %.3f %+.4f #mu", sets[si].name.c_str(), fit->GetParameter(0), fit->GetParameter(1));
+        leg->AddEntry(p, buf, "lp");
+        std::printf("rho [GeV], %-20s set %-14s offset %.4f, slope %+.5f per unit of mu, relative growth over the range %+.1f %%\n",
+                    kRegionName[r], sets[si].name.c_str(), fit->GetParameter(0), fit->GetParameter(1),
+                    fit->GetParameter(0) > 0 ? 100. * fit->GetParameter(1) * (muMaxData - muMinData) / fit->GetParameter(0) : 0.);
+      }
+      leg->Draw();
+      drawLabels();
+      TLatex latex;
+      latex.SetNDC();
+      latex.SetTextSize(0.032);
+      latex.DrawLatexNDC(.20, .70, Form("Region %s", kRegionName[r]));
+      std::string nm = kRegionName[r];
+      nm = nm.substr(0, nm.find(' '));
+      save(c, outdir, "5_rho_" + nm + "_thresholds");
+    }
   }
   (void)muMid;
   f->Close();
