@@ -80,8 +80,8 @@ const int kProfMetBins = 30;     // 5 GeV per bin
 const double kDiffMax = 30.0;    // GeV, |diff| range
 const int kDiffBins = 120;       // 0.5 GeV per bin
 const double kMuMin = 20.0;
-const double kMuMax = 180.0;
-const int kProfMuBins = 32;      // 5 per bin
+const double kMuMax = 210.0; //n = (kmax-kmin)/nbin
+const int kProfMuBins = 38;      // 5 per bin
 const double kRatioMax = 3.0;
 
 std::string gLine2 = "#sqrt{s} = 13.6 TeV";
