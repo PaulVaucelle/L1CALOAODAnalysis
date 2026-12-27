@@ -64,7 +64,7 @@
 #include "AtlasUtils.C"
 #include "AtlasStyle.C"
 
-#include "JFexPuReplica.h"
+#include "../JFexPuReplica.h"
 
 namespace plot_rho_ns {
 
