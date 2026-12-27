@@ -1,44 +1,118 @@
 #!/bin/bash
 # run_scan.sh : build (if needed) and run the rate-matched scan, log to a file.
 #
-# Edit the variables below or override them from the environment, e.g.
-#   ZB_FILES='/data/zb/*.root' Z_FILES='/data/zmumu/*.root' ./run_scan.sh
+# All the settings come from a text file, not from environment variables.
+#
+#   ./run_scan.sh                      uses ./scan_config.txt
+#   ./run_scan.sh my_config.txt        uses another file
+#   ./run_scan.sh my_config.txt --dry-run   prints the command that would run and stops
+#
+# Format of the file: one "KEY = value" per line, '#' starts a comment, blank lines are ignored.
+# The file is read as plain text (it is never executed). See scan_config.txt for all the keys.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONFIG="${1:-scan_config.txt}"
+DRY_RUN=0
+if [ "${2:-}" = "--dry-run" ]; then DRY_RUN=1; fi
 
-ZB_FILES="${ZB_FILES:-zb/*.root}"            # ZeroBias / minbias, same mu as the Z sample
-Z_FILES="${Z_FILES:-zmumu/*.root}"           # Z->mumu
-WEIGHTS="${WEIGHTS:-simID_weights.txt}"
-PREFIX="${PREFIX:-jTower}"                   # jTower (emulated, MC) or jTower_data (data)
-REF="${REF:-db}"                             # none | defaults | db
-REF_THRESHOLDS="${REF_THRESHOLDS:-40,50,60}" # GeV, one scan per value
-COOLINIT_IN="${COOLINIT_IN:-JfexSystemSettings_test.coolinit}"
-MAX_EVENTS="${MAX_EVENTS:-0}"                # per sample, 0 = all
-OUTDIR="${OUTDIR:-scan_out}"
-EXTRA="${EXTRA:-}"                           # extra options, e.g. "--pt-lo 40 --pt-hi 120"
+[ -f "$CONFIG" ] || { echo "config file '$CONFIG' not found" >&2; exit 1; }
+
+declare -A C
+KNOWN=" ZB_FILES Z_FILES ZB_TREE Z_TREE WEIGHTS PREFIX DIMUON_BRANCH ZB_PASS_BRANCH REF REF_THRESHOLDS \
+COOLINIT_IN MAX_EVENTS OUTDIR ETA_MODE ARITH START MAX_ITER STEP MAX_COUNT PT_LO PT_HI \
+ZB_MU_LO ZB_MU_HI Z_MU_LO Z_MU_HI EXTRA "
+
+lineno=0
+while IFS= read -r line || [ -n "$line" ]; do
+  lineno=$((lineno + 1))
+  line="${line%%#*}"                       # drop comments
+  line="${line#"${line%%[![:space:]]*}"}"  # trim left
+  line="${line%"${line##*[![:space:]]}"}"  # trim right
+  [ -z "$line" ] && continue
+  case "$line" in
+    *=*) ;;
+    *) echo "$CONFIG line $lineno: expected KEY = value" >&2; exit 1 ;;
+  esac
+  key="${line%%=*}"
+  val="${line#*=}"
+  key="${key%"${key##*[![:space:]]}"}"
+  val="${val#"${val%%[![:space:]]*}"}"
+  val="${val%"${val##*[![:space:]]}"}"
+  case "$KNOWN" in
+    *" $key "*) ;;
+    *) echo "$CONFIG line $lineno: unknown key '$key'" >&2; exit 1 ;;
+  esac
+  C["$key"]="$val"
+done < "$CONFIG"
+
+get() { local k="$1" d="${2:-}"; if [ -n "${C[$k]+x}" ] && [ -n "${C[$k]}" ]; then echo "${C[$k]}"; else echo "$d"; fi; }
+
+ZB_FILES="$(get ZB_FILES)"
+Z_FILES="$(get Z_FILES)"
+WEIGHTS="$(get WEIGHTS simID_weights.txt)"
+PREFIX="$(get PREFIX jTower)"
+REF="$(get REF db)"
+REF_THRESHOLDS="$(get REF_THRESHOLDS 40,50,60)"
+COOLINIT_IN="$(get COOLINIT_IN)"
+MAX_EVENTS="$(get MAX_EVENTS 0)"
+OUTDIR="$(get OUTDIR scan_out)"
+
+[ -n "$ZB_FILES" ] || { echo "ZB_FILES is required in $CONFIG" >&2; exit 1; }
+[ -n "$Z_FILES" ] || { echo "Z_FILES is required in $CONFIG" >&2; exit 1; }
+
+# optional keys -> options of scan_jfex, only when set
+OPTS=()
+add() { local key="$1" opt="$2" v; v="$(get "$key")"; if [ -n "$v" ]; then OPTS+=("$opt" "$v"); fi; }
+add ZB_TREE --zb-tree
+add Z_TREE --z-tree
+add DIMUON_BRANCH --dimuon-branch
+add ZB_PASS_BRANCH --zb-pass-branch
+add ETA_MODE --eta-mode
+add ARITH --arith
+add START --start
+add MAX_ITER --max-iter
+add STEP --step
+add MAX_COUNT --max-count
+add PT_LO --pt-lo
+add PT_HI --pt-hi
+add ZB_MU_LO --zb-mu-lo
+add ZB_MU_HI --zb-mu-hi
+add Z_MU_LO --z-mu-lo
+add Z_MU_HI --z-mu-hi
+
+COOL_OPT=()
+if [ -n "$COOLINIT_IN" ]; then
+  if [ -f "$COOLINIT_IN" ]; then
+    COOL_OPT=(--coolinit-in "$COOLINIT_IN" --coolinit-out "$OUTDIR/JfexSystemSettings_scan.coolinit")
+  else
+    echo "coolinit '$COOLINIT_IN' not found: no coolinit will be written" >&2
+  fi
+fi
+
+# EXTRA: free text added at the end of the command line, split into words
+read -r -a EXTRA_WORDS <<< "$(get EXTRA)"
+
+CMD=("$HERE/scan_jfex"
+  --zb-file "$ZB_FILES" --z-file "$Z_FILES"
+  --weights "$WEIGHTS" --prefix "$PREFIX"
+  --ref "$REF" --ref-threshold "$REF_THRESHOLDS"
+  --max-events "$MAX_EVENTS"
+  --out-csv "$OUTDIR/turnon"
+  "${OPTS[@]}" "${COOL_OPT[@]}" "${EXTRA_WORDS[@]}")
+
+if [ "$DRY_RUN" = 1 ]; then
+  printf '%q ' "${CMD[@]}"; echo
+  exit 0
+fi
 
 command -v root-config >/dev/null || { echo "root-config not found: setup ROOT first" >&2; exit 1; }
 
 mkdir -p "$OUTDIR"
+cp "$CONFIG" "$OUTDIR/scan_config_used.txt"   # keep the settings next to the results
 if [ ! -x "$HERE/scan_jfex" ] || [ "$HERE/scan_jfex.cxx" -nt "$HERE/scan_jfex" ] \
-   || [ "$HERE/JFexScan.h" -nt "$HERE/scan_jfex" ] || [ "$HERE/JFexPuReplica.h" -nt "$HERE/scan_jfex" ]; then
+   || [ "$HERE/JFexScan.h" -nt "$HERE/scan_jfex" ] || [ "$HERE/../include/JFexPuReplica.h" -nt "$HERE/scan_jfex" ]; then
   make -C "$HERE" scan_jfex
 fi
 
-COOL_OPT=()
-if [ -f "$COOLINIT_IN" ]; then
-  COOL_OPT=(--coolinit-in "$COOLINIT_IN" --coolinit-out "$OUTDIR/JfexSystemSettings_scan.coolinit")
-else
-  echo "coolinit '$COOLINIT_IN' not found: no coolinit will be written" >&2
-fi
-
-# $EXTRA is deliberately unquoted so that it splits into words
-# shellcheck disable=SC2086
-"$HERE/scan_jfex" \
-  --zb-file "$ZB_FILES" --z-file "$Z_FILES" \
-  --weights "$WEIGHTS" --prefix "$PREFIX" \
-  --ref "$REF" --ref-threshold "$REF_THRESHOLDS" \
-  --max-events "$MAX_EVENTS" \
-  --out-csv "$OUTDIR/turnon" \
-  "${COOL_OPT[@]}" $EXTRA 2>&1 | tee "$OUTDIR/scan.log"
+"${CMD[@]}" 2>&1 | tee "$OUTDIR/scan.log"

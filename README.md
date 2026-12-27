@@ -105,7 +105,9 @@ The scan uses the validated firmware model (`ScanSetup::met`).
   `--ref-threshold`, `--coolinit-in`, `--coolinit-out`, `--out-csv`, `--pt-lo`, `--pt-hi`,
   `--zb-pass-branch` (PassZB, a vector<bool>), `--zb-mu-lo/--zb-mu-hi` and `--z-mu-lo/--z-mu-hi` (window on ActualMu, to
   compare the two samples at the same pile-up), `--max-events`. It writes the best thresholds into a copy of `JfexSystemSettings.coolinit`.
-- `run_scan.sh`: builds and runs it, settings through environment variables.
+- `run_scan.sh`: builds and runs it. All the settings are read from a text file (`./run_scan.sh scan_config.txt`, one
+  `KEY = value` per line, `#` for comments; `--dry-run` as second argument prints the command without running it).
+  `scan_config.txt` is an annotated example with every key. The config used is copied to the output directory.
 - `scan_demo`: toy-data test of the scan, no ROOT (`make check`).
 
 The scan has not been run on real data yet: it needs a ZeroBias sample at the same pile-up as the Z sample.
@@ -153,6 +155,8 @@ Written by `jFEXMet.cxx`. Branches used:
 - Run the scan with a ZeroBias sample (same pile-up as the Z sample), then at mu around 60 and 140.
 - Pile-up weights w_i: parametrisation by eta ring, then scan (fixed point: PileUpWeight 16 bits, InverseWeight).
 - Cross-check in Athena: resim with the optimised coolinit and comparison with the replica prediction.
+
+
 ## Examples 
 
 ____________________________
