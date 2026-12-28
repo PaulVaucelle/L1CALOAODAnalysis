@@ -110,9 +110,23 @@ command -v root-config >/dev/null || { echo "root-config not found: setup ROOT f
 
 mkdir -p "$OUTDIR"
 cp "$CONFIG" "$OUTDIR/scan_config_used.txt"   # keep the settings next to the results
-if [ ! -x "$HERE/scan_jfex" ] || [ "$HERE/scan_jfex.cxx" -nt "$HERE/scan_jfex" ] \
-   || [ "$HERE/JFexScan.h" -nt "$HERE/scan_jfex" ] || [ "$HERE/../include/JFexPuReplica.h" -nt "$HERE/scan_jfex" ]; then
-  make -C "$HERE" scan_jfex
+
+# Build scan_jfex directly with g++ (no Makefile needed, so it works whatever the layout of your directory).
+# The sources scan_jfex.cxx and JFexScan.h must be next to this script; JFexPuReplica.h is looked for next to
+# them, then in ../include.
+SRC="$HERE/scan_jfex.cxx"
+BIN="$HERE/scan_jfex"
+INC=""
+for d in "$HERE" "$HERE/../include"; do
+  if [ -f "$d/JFexPuReplica.h" ]; then INC="$d"; break; fi
+done
+[ -f "$SRC" ] || { echo "scan_jfex.cxx not found in $HERE" >&2; exit 1; }
+[ -f "$HERE/JFexScan.h" ] || { echo "JFexScan.h not found in $HERE" >&2; exit 1; }
+[ -n "$INC" ] || { echo "JFexPuReplica.h not found in $HERE nor in $HERE/../include" >&2; exit 1; }
+if [ ! -x "$BIN" ] || [ "$SRC" -nt "$BIN" ] || [ "$HERE/JFexScan.h" -nt "$BIN" ] || [ "$INC/JFexPuReplica.h" -nt "$BIN" ]; then
+  echo "building scan_jfex (include dir: $INC)"
+  # -ffp-contract=off: no fused multiply-add, so the float arithmetic follows the original
+  g++ -O2 -std=c++17 -ffp-contract=off -Wall -Wextra -I"$INC" -I"$HERE" "$SRC" -o "$BIN" $(root-config --cflags --libs)
 fi
 
 "${CMD[@]}" 2>&1 | tee "$OUTDIR/scan.log"

@@ -208,6 +208,9 @@ int main(int argc, char** argv) {
   }
   if (!jfexpu::valid(start, setup)) {
     std::cerr << "invalid start point (need 0 <= low < high <= " << o.maxCount << ")\n";
+        std::cerr << "  got, in the order lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal:";
+    for (int i = 0; i < 8; ++i) std::cerr << " " << start[i];
+    std::cerr << "\n";
     return 1;
   }
 
