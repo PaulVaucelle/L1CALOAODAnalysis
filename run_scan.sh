@@ -21,7 +21,7 @@ if [ "${2:-}" = "--dry-run" ]; then DRY_RUN=1; fi
 declare -A C
 KNOWN=" ZB_FILES Z_FILES ZB_TREE Z_TREE WEIGHTS PREFIX DIMUON_BRANCH ZB_PASS_BRANCH REF REF_THRESHOLDS \
 COOLINIT_IN MAX_EVENTS OUTDIR ETA_MODE ARITH START MAX_ITER STEP MAX_COUNT PT_LO PT_HI \
-ZB_MU_LO ZB_MU_HI Z_MU_LO Z_MU_HI FOLDS MU_REWEIGHT MU_BIN MU_DIAG EXTRA "
+ZB_MU_LO ZB_MU_HI Z_MU_LO Z_MU_HI FIXED EVAL_ONLY FOLDS MU_REWEIGHT MU_BIN MU_DIAG EXTRA "
 
 lineno=0
 while IFS= read -r line || [ -n "$line" ]; do
@@ -80,6 +80,8 @@ add ZB_MU_LO --zb-mu-lo
 add ZB_MU_HI --zb-mu-hi
 add Z_MU_LO --z-mu-lo
 add Z_MU_HI --z-mu-hi
+add FIXED --fix
+add EVAL_ONLY --eval-only
 add FOLDS --folds
 add MU_REWEIGHT --mu-reweight
 add MU_BIN --mu-bin

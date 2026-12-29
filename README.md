@@ -107,7 +107,10 @@ The scan uses the validated firmware model (`ScanSetup::met`).
   compare the two samples at the same pile-up), `--folds` (2 by default: fit on even and validate on odd events,
   then the reverse; the summary gives the combined gain and flags unstable solutions), `--mu-reweight 1` and `--mu-bin`
   (give ZB and Z the same ActualMu distribution with event weights; rates, efficiencies and errors are weighted and the
-  effective statistics are printed), `--mu-diag` (table per slice of mu of the entries read, of the PassZB flag and of
+  effective statistics are printed), `--fix name=value,...` (freeze thresholds, the others are scanned), `--eval-only 1` (no fit: the
+  set given by `--start`/`--fix` is evaluated on all events and on each half with the same rate matching; optimistic if
+  the set was chosen on the same events), the summary also gives the gain with T_new re-tuned on the validation ZB so that
+  both rates are equal, `--mu-diag` (table per slice of mu of the entries read, of the PassZB flag and of
   the kept events), `--max-events`. It writes the best thresholds into a copy of `JfexSystemSettings.coolinit`.
 - `run_scan.sh`: builds and runs it. All the settings are read from a text file (`./run_scan.sh scan_config.txt`, one
   `KEY = value` per line, `#` for comments; `--dry-run` as second argument prints the command without running it).
@@ -163,16 +166,41 @@ Written by `jFEXMet.cxx`. Branches used:
 ## Examples 
 
 ____________________________
+/eos/user/p/pvaucell/ATLAS/condor/l1caloDaod/20261229.1440_Zmumu_jFEXMet/
+In /afs/cern.ch/user/p/pvaucell/L1CALO/run_batch/
+cp -a /eos/home-p/pvaucell/ATLAS/chemin/suball_20261229.1440_Zmumu .
+
+In l1calo_job_exec.sh,
+# source ./*/setup.sh
+source "$build_dir/build/x86_64-el9-gcc15-opt/setup.sh"
+
+ To submit:
+ cd suball_20261229.1440_Zmumu; ./suball.sh
+
+ To hadd jobs once finished:
+ cd suball_20261229.1440_Zmumu; ./hadd_all.sh
+
+ To post-process jobs once hadded:
+ cd suball_20261229.1440_Zmumu; ./post_process.sh
+
+ To run a test job, start a fresh shell, then:
+ cd suball_20261229.1440_Zmumu; ./test.sh
+____________________________
+
 .L plot_rho_vs_mu.C
 
 plot_rho_vs_mu("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_HighPu2026_ZMM_rho", "MetTree", "jTower", -1)
+
+plot_rho_vs_mu("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_highPU2026_ZB_rho", "MetTree", "jTower", -1,"#sqrt{s} = 13.6 TeV", "Data 2026","Physics-ZB, L1CALO2")
 ____________________________
 make closure_tob
-
 ./closure_tob /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --prefix jTower --max-events 2000
 ____________________________
 
 g++ -O2 -std=c++17 -ffp-contract=off closure_fw.cxx -o closure_fw $(root-config --cflags --libs)
+
+ ./closure_fw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
+
  ./closure_fw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
  
  ./closure_fw /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root --tree MetTree --prefix jTower --weights /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt --max-events 2000
@@ -192,6 +220,9 @@ g++ -O2 -std=c++17 -ffp-contract=off fit_thresholds_hw.cxx -o fit_thresholds_hw 
 ____________________________________
 
 .L closure_diff.C
+
+- closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_highPU2026_ZB_closure","MetTree","jTower",-1,"fw", "#sqrt{s} = 13.6 TeV","Data 2026","Physics-ZB, L1CALO2")
+
 - closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_highPU2026_ZMM_closure","MetTree","jTower",4000,"fw")
 
 - closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","plots_AvePU2026_ZMM_closure","MetTree","jTower",4000,"fw")
@@ -201,7 +232,11 @@ ____________________________________
 - closure_diff("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu200.root","/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","./plots_MC_mu200_zmm_closure","MetTree","jTower",4000,"fw")
 
 ____________________________________
+
 .L compare_data_emul.C
+
+- compare_data_emul("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root", "plots_highPU2026_ZB_cmp", "MetTree", -1,"#sqrt{s} = 13.6 TeV", "Data 2026", "ZB", "jTower", "jTower_data")
+
 - compare_data_emul("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root", "plots_highPU2026_ZMM_cmp", "MetTree", -1,"#sqrt{s} = 13.6 TeV", "Data 2026", "Z#mu#mu", "jTower", "jTower_data")
 
 - compare_data_emul("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root", "plots_AvePU2026_ZMM_cmp", "MetTree", -1,"#sqrt{s} = 13.6 TeV", "Data 2026", "Z#mu#mu", "jTower", "jTower_data")
@@ -219,6 +254,8 @@ ___________________________________
 ______________________
 
 .L plot_towers.C
+
+- plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower","./plots_highPU2026_ZB","MetTree",-1,"#sqrt{s} = 13.6 TeV","Physics-ZB, L1CALO2")
 - plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower_data","./plots_highPU2026_ZMM")
 
 - plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower_data","./plots_AvePU2026_ZMM")
@@ -228,8 +265,9 @@ ______________________
 - plot_towers("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu200.root", "/eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt","jTower","./plots_MC_mu200_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 200",25,500)
 
 ___________________________
-!!!!!!!!!!!!!!OK !!!!!!!!!!!!!
+
 .L plot_MET_basic.C
+- plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root","plots_highPU2026_ZB","MetTree",-1,"#sqrt{s} = 13.6 TeV","#sqrt{s} = 13.6 TeV","Physics-ZB, L1CALO2")
 - plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root","plots_highPU2026_ZMM")
 - plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_AveMu.root","plots_AvePU2026_ZMM")
 - plot_MET_basic("/eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu140.root","plots_MC_mu140_zmm","MetTree",-1,"#sqrt{s} = 13.6 TeV","MC Run 4","#mu = 140")

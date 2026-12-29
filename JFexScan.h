@@ -215,6 +215,7 @@ struct ScanSetup {
   double ptLo = 30.0;  // GeV, window of the figure of merit
   double ptHi = 100.0;
   int maxCount = 255;  // upper bound of every integer threshold
+  std::array<bool, 8> frozen = {false, false, false, false, false, false, false, false};  // coordinates not scanned
   int trainParity = 0;  // parity of the event index of the train half (0 even, 1 odd); the other half validates
 };
 
@@ -339,6 +340,7 @@ inline ScanOutput coordinateDescent(const Counts& start, const Sample& zb, const
   for (int iter = 1; iter <= maxIter && step >= 1; ++iter) {
     bool improved = false;
     for (int k = 0; k < 8; ++k) {
+      if (s.frozen[k]) continue;
       const bool isTile = (k == 1 || k == 5);
       const int sk = isTile ? std::max(1, step / 4) : step;
       const int deltas[4] = {-2 * sk, -sk, sk, 2 * sk};
@@ -410,6 +412,10 @@ struct Validation {
   double rateNewVal = 0.0;
   Eff effRefVal, effNewVal;
   double pt95Ref = -1.0, pt95New = -1.0;
+  // T_new re-tuned on the validation ZB so that the new rate equals the validation rate of the reference
+  // (removes the effect of the statistical rate difference between train and validation halves)
+  double tNewValMatched = -1.0;
+  Eff effNewValMatched;
 };
 
 inline Validation validate(const Counts& best, RefKind ref, double tRef, const Sample& zb,
@@ -435,6 +441,9 @@ inline Validation validate(const Counts& best, RefKind ref, double tRef, const S
   v.effRefVal = efficiencyWindow(zRefVal, z.ptGeV, tRef, s.ptLo, s.ptHi, z.weights());
   v.effNewVal = efficiencyWindow(zNewVal, z.ptGeV, v.tNewTrain, s.ptLo, s.ptHi, z.weights());
 
+  v.tNewValMatched = thresholdForFraction(zbNewVal, v.rateRefVal, zb.weights());
+  v.effNewValMatched = efficiencyWindow(zNewVal, z.ptGeV, v.tNewValMatched, s.ptLo, s.ptHi, z.weights());
+
   const auto tRefTab = turnOn(zRefVal, z.ptGeV, tRef, 10.0, 200.0, z.weights());
   const auto tNewTab = turnOn(zNewVal, z.ptGeV, v.tNewTrain, 10.0, 200.0, z.weights());
   v.pt95Ref = pt95(tRefTab);
@@ -452,6 +461,8 @@ inline Validation validate(const Counts& best, RefKind ref, double tRef, const S
                 v.rateRefVal > 0 ? v.rateNewVal / v.rateRefVal : 0.0);
     std::printf("    eff in [%.0f,%.0f) GeV: ref = %.4f +- %.4f   new = %.4f +- %.4f\n", s.ptLo,
                 s.ptHi, v.effRefVal.eff, v.effRefVal.err, v.effNewVal.eff, v.effNewVal.err);
+    std::printf("    eff with T_new re-tuned on the validation ZB (same rate as ref, T = %.2f GeV): new = %.4f +- %.4f\n",
+                v.tNewValMatched, v.effNewValMatched.eff, v.effNewValMatched.err);
     std::printf("    pT at 95%% efficiency: ref = %.1f  new = %.1f GeV\n", v.pt95Ref, v.pt95New);
     std::printf("\n    pT bin (GeV)    n     eff_ref          eff_new\n");
     for (std::size_t i = 0; i < tRefTab.size(); ++i) {

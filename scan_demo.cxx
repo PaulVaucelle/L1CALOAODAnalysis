@@ -227,6 +227,21 @@ int main() {
           "weighted scan runs, neff <= n");
   }
 
+  std::printf("\n== frozen coordinates and rate matched validation ==\n");
+  {
+    ScanSetup sf = s;
+    sf.frozen[3] = true;  // lowFcal
+    sf.frozen[5] = true;  // highTrex
+    Counts st = start;
+    ScanOutput of = coordinateDescent(st, zb, z, target, sf, 30, 4, false);
+    CHECK(of.best[3] == st[3] && of.best[5] == st[5], "frozen coordinates are not moved");
+    const Validation vf = validate(of.best, ref, tRef, zb, z, sf, target, false);
+    const Params pf = toMev(of.best, sf);
+    const std::vector<double> zbv = metOf(zb.ts, &pf, sf, 1, false);
+    CHECK(fractionAbove(zbv, vf.tNewValMatched) <= vf.rateRefVal + 1e-12, "T_new re-tuned on validation gives a rate <= ref rate");
+    CHECK(vf.effNewValMatched.n > 0, "rate matched validation efficiency exists");
+  }
+
   std::printf("\n== no correction as extra reference point ==\n");
   {
     const std::vector<double> m0 = metOf(zb.ts, nullptr, s, 0, false);

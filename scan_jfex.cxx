@@ -64,6 +64,8 @@ struct Options {
   // reweight ZB and Z in ActualMu so that both have the same mu distribution (instead of / on top of the windows)
   bool muReweight = false;
   double muBin = 5.0;
+  std::string fix;      // "name=value,..." coordinates frozen at a value (names as in --start)
+  bool evalOnly = false;  // evaluate the --start (and --fix) set on all events without any fit
   bool muDiag = true;  // table of ActualMu (and of the pass flag) of every sample
 };
 
@@ -102,6 +104,8 @@ bool parse(int argc, char** argv, Options& o) {
     else if (k == "--folds") o.folds = std::atoi(v.c_str());
     else if (k == "--mu-reweight") o.muReweight = (std::atoi(v.c_str()) != 0);
     else if (k == "--mu-bin") o.muBin = std::atof(v.c_str());
+    else if (k == "--fix") o.fix = v;
+    else if (k == "--eval-only") o.evalOnly = (std::atoi(v.c_str()) != 0);
     else if (k == "--mu-diag") o.muDiag = (std::atoi(v.c_str()) != 0);
     else {
       std::cerr << "unknown option " << k << "\n";
@@ -272,6 +276,23 @@ int main(int argc, char** argv) {
     }
     for (int i = 0; i < 8; ++i) start[i] = std::atoi(v[i].c_str());
   }
+  if (!o.fix.empty()) {
+    static const char* names[8] = {"lowEm", "lowTrex", "lowHadLar", "lowFcal", "highEm", "highTrex", "highHadLar", "highFcal"};
+    for (const auto& item : split(o.fix, ',')) {
+      const auto kv = split(item, '=');
+      int idx = -1;
+      if (kv.size() == 2)
+        for (int i = 0; i < 8; ++i)
+          if (kv[0] == names[i]) idx = i;
+      if (idx < 0) {
+        std::cerr << "--fix: bad item '" << item << "' (expected name=value, names: lowEm lowTrex lowHadLar lowFcal highEm highTrex highHadLar highFcal)\n";
+        return 1;
+      }
+      start[idx] = std::atoi(kv[1].c_str());
+      setup.frozen[idx] = true;
+      std::printf("coordinate %s frozen at %d\n", names[idx], start[idx]);
+    }
+  }
   if (!jfexpu::valid(start, setup)) {
     std::cerr << "invalid start point (need 0 <= low < high <= " << o.maxCount << ")\n";
     std::cerr << "  got, in the order lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal:";
@@ -300,6 +321,48 @@ int main(int argc, char** argv) {
               o.larMev, o.tileMev);
 
   int rc = 0;
+  if (o.evalOnly) {
+    // No fit: the set given by --start / --fix is evaluated on ALL events (T_new matched on all ZB, efficiency on all Z)
+    // and on each parity half separately. If the set was chosen from a previous fit on these same events the numbers
+    // are optimistic: use it to compare candidates, and confirm on independent data.
+    const jfexpu::Params pSet = jfexpu::toMev(start, setup);
+    std::printf("\nEVALUATION ONLY (no fit): %s\n", jfexpu::countsToString(start).c_str());
+    for (const auto& thrStr : split(o.refThresholds, ',')) {
+      const double tRef = std::atof(thrStr.c_str());
+      std::printf("\n=========== T_ref = %.1f GeV ===========\n", tRef);
+      double gSum = 0.0, eSq = 0.0;
+      for (int part = 0; part < 3; ++part) {  // 0 = all, 1 = even half, 2 = odd half
+        const int par = part == 0 ? -1 : part - 1;
+        std::vector<double> mRef, zRef;
+        {
+          // same reference definition as in the scan
+          jfexpu::ScanSetup tmp = setup;
+          tmp.trainParity = (par < 0) ? 0 : par;
+          const jfexpu::Split sp = (par < 0) ? jfexpu::Split::All : jfexpu::Split::Train;
+          mRef = jfexpu::refMet(zb, ref, tmp, sp);
+          zRef = jfexpu::refMet(z, ref, tmp, sp);
+        }
+        const double rateRef = jfexpu::fractionAbove(mRef, tRef, zb.weights());
+        const std::vector<double> mNew = jfexpu::metOf(zb.ts, &pSet, setup, par, setup.fw);
+        const std::vector<double> zNew = jfexpu::metOf(z.ts, &pSet, setup, par, setup.fw);
+        const double tNew = jfexpu::thresholdForFraction(mNew, rateRef, zb.weights());
+        const double rateNew = jfexpu::fractionAbove(mNew, tNew, zb.weights());
+        const auto eRef = jfexpu::efficiencyWindow(zRef, z.ptGeV, tRef, setup.ptLo, setup.ptHi, z.weights());
+        const auto eNew = jfexpu::efficiencyWindow(zNew, z.ptGeV, tNew, setup.ptLo, setup.ptHi, z.weights());
+        const double gain = eNew.eff - eRef.eff;
+        const double err = std::sqrt(eNew.err * eNew.err + eRef.err * eRef.err);
+        std::printf("  %-10s rate ref %.5f  rate new %.5f  T_new %.2f GeV   eff ref %.4f+-%.4f  eff new %.4f+-%.4f  gain %+.4f +- %.4f\n",
+                    part == 0 ? "all" : (part == 1 ? "even half" : "odd half"), rateRef, rateNew, tNew, eRef.eff,
+                    eRef.err, eNew.eff, eNew.err, gain, err);
+        if (part > 0) {
+          gSum += gain;
+          eSq += err * err;
+        }
+      }
+      std::printf("  mean of the two halves = %+.4f +- %.4f\n", gSum / 2.0, std::sqrt(eSq) / 2.0);
+    }
+    return 0;
+  }
   for (const auto& thrStr : split(o.refThresholds, ',')) {
     const double tRef = std::atof(thrStr.c_str());
     std::printf("\n=========== T_ref = %.1f GeV ===========\n", tRef);
@@ -362,6 +425,7 @@ int main(int argc, char** argv) {
     std::printf("\n  ---- summary T_ref = %.1f GeV (efficiency in [%.0f,%.0f) GeV, validation halves) ----\n", tRef,
                 o.ptLo, o.ptHi);
     std::printf("  fold   best thresholds                                                 eff_ref          eff_new          gain\n");
+    double gainMSum = 0.0, errMSq = 0.0;
     double gainSum = 0.0, errSq = 0.0;
     for (std::size_t f = 0; f < outs.size(); ++f) {
       const auto& v = outs[f].val;
@@ -370,6 +434,12 @@ int main(int argc, char** argv) {
       const double err = std::sqrt(v.effNewVal.err * v.effNewVal.err + v.effRefVal.err * v.effRefVal.err);
       gainSum += gain;
       errSq += err * err;
+      {
+        const double gm = v.effNewValMatched.eff - v.effRefVal.eff;
+        const double em = std::sqrt(v.effNewValMatched.err * v.effNewValMatched.err + v.effRefVal.err * v.effRefVal.err);
+        gainMSum += gm;
+        errMSq += em * em;
+      }
       std::printf("  %zu      %-60s  %.4f+-%.4f   %.4f+-%.4f   %+.4f +- %.4f\n", f,
                   jfexpu::countsToString(outs[f].best).c_str(), v.effRefVal.eff, v.effRefVal.err,
                   v.effNewVal.eff, v.effNewVal.err, gain, err);
@@ -377,6 +447,8 @@ int main(int argc, char** argv) {
     const double n = static_cast<double>(outs.size());
     std::printf("  combined gain (mean of the folds) = %+.4f +- %.4f  (%.1f sigma, conservative error)\n", gainSum / n,
                 std::sqrt(errSq) / n, errSq > 0 ? (gainSum / n) / (std::sqrt(errSq) / n) : 0.0);
+    std::printf("  combined gain with T_new re-tuned on the validation ZB (same rate as ref) = %+.4f +- %.4f\n",
+                gainMSum / static_cast<double>(outs.size()), std::sqrt(errMSq) / static_cast<double>(outs.size()));
     if (outs.size() == 2) {
       int maxDiff = 0;
       for (int k = 0; k < 8; ++k) maxDiff = std::max(maxDiff, std::abs(outs[0].best[k] - outs[1].best[k]));
