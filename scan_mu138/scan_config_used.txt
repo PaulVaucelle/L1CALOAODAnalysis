@@ -13,7 +13,7 @@ Z_FILES  = /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root
 WEIGHTS = /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt
 PREFIX  = jTower
 # Coolinit used as the template of the output file (optional, leave empty for no output coolinit)
-COOLINIT_IN = /eos/user/p/pvaucell/ATLAS/run_cool/JfexSystemSettings_test.coolinit
+COOLINIT_IN = /eos/user/p/pvaucell/ATLAS/run_cool/jFEX/JfexSystemSettings/JfexSystemSettings_test.coolinit
 
 # ---- branches
 # DIMUON_BRANCH = DiMuonPt
@@ -22,9 +22,9 @@ ZB_PASS_BRANCH = PassZB
 # ---- pile-up window: events kept on ActualMu (first element); hi <= lo means no cut
 # Wide window: keeps many more events than 130-146. The residual mu difference between ZB and Z is
 # handled by MU_REWEIGHT below.
-ZB_MU_LO = 115
+ZB_MU_LO = 50
 ZB_MU_HI = 165
-Z_MU_LO  = 115
+Z_MU_LO  = 50
 Z_MU_HI  = 165
 # MU_REWEIGHT = 1 gives the ZB and the Z sample the same ActualMu distribution (weights per MU_BIN slice,
 # common density = minimum of the two). Rates and efficiencies are then weighted; the log gives the effective
@@ -38,10 +38,18 @@ MU_BIN = 5
 # combined gain and tells if the two fitted sets of thresholds agree. FOLDS = 1: fit on even only.
 FOLDS = 2
 
+# ---- freeze some thresholds / evaluate without fitting
+# FIXED = name=value,...  names: lowEm lowTrex lowHadLar lowFcal highEm highTrex highHadLar highFcal
+#   the frozen thresholds are set to the value and not scanned (the others are scanned). Robust directions found at mu 138:
+# FIXED = lowFcal=6,lowTrex=2,highTrex=6
+EVAL_ONLY = 1 : no fit; the set given by START (and FIXED values) is evaluated on all events and on each half, same rate matching.
+#   Example: START = 20,2,8,6,80,6,64,80 then EVAL_ONLY = 1 (order of START: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal)
+# EVAL_ONLY = 0
+
 # ---- rate matching
 # REF: none | defaults | db  (db = thresholds of the job log). One scan per MET threshold (GeV).
 REF = db
-REF_THRESHOLDS = 12,20,25,30
+REF_THRESHOLDS = 20,25,30
 # Z pT window of the efficiency figure of merit (GeV)
 PT_LO = 30
 PT_HI = 100
@@ -54,7 +62,7 @@ OUTDIR = scan_mu138
 # ---- optional, defaults in brackets
 # ETA_MODE = fixed        # fixed | buggy
 # ARITH = fw              # fw | float
-# START = 20,0,20,22,80,3,64,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
+START = 20,2,4,6,84,6,48,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
 #                                 # (this one is the job log: EM 20/80, HadTrex 0/3, HadLar 20/64, FCAL 22/80). Leave it
 #                                 # commented to start from the job log.
 # MAX_ITER = 30

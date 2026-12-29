@@ -6,16 +6,16 @@
 JfexSystemSettings,0x00c00000,json:blob:{{
   "PileUpCorrectionJet": false,
   "PileUpCorrectionMET": true,
-  "PileUpThresholdLowEm": 16,
-  "PileUpThresholdHighEm": 64,
-  "PileUpThresholdLowHadLar": 4,
-  "PileUpThresholdHighHadLar": 40,
+  "PileUpThresholdLowEm": 33,
+  "PileUpThresholdHighEm": 81,
+  "PileUpThresholdLowHadLar": 6,
+  "PileUpThresholdHighHadLar": 36,
   "PileUpThresholdLowHadHecOverlap": 16,
   "PileUpThresholdHighHadHecOverlap": 36,
   "PileUpThresholdLowHadTrex": 2,
   "PileUpThresholdHighHadTrex": 6,
-  "PileUpThresholdLowFcal": 2,
-  "PileUpThresholdHighFcal": 68,
+  "PileUpThresholdLowFcal": 6,
+  "PileUpThresholdHighFcal": 66,
   "RateMeterBcidMasks": [
     3500
   ],
