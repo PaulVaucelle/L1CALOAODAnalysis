@@ -20,22 +20,35 @@ COOLINIT_IN = /eos/user/p/pvaucell/ATLAS/run_cool/JfexSystemSettings_test.coolin
 ZB_PASS_BRANCH = PassZB
 
 # ---- pile-up window: events kept on ActualMu (first element); hi <= lo means no cut
-ZB_MU_LO = 130
-ZB_MU_HI = 146
-Z_MU_LO  = 130
-Z_MU_HI  = 146
+# Wide window: keeps many more events than 130-146. The residual mu difference between ZB and Z is
+# handled by MU_REWEIGHT below.
+ZB_MU_LO = 115
+ZB_MU_HI = 165
+Z_MU_LO  = 115
+Z_MU_HI  = 165
+# MU_REWEIGHT = 1 gives the ZB and the Z sample the same ActualMu distribution (weights per MU_BIN slice,
+# common density = minimum of the two). Rates and efficiencies are then weighted; the log gives the effective
+# statistics. 0 = no weights (only the window above).
+MU_REWEIGHT = 1
+MU_BIN = 5
+# MU_DIAG = 1            # 1 (default): table of ActualMu, of the PassZB flag and of the kept events per slice of 10
+
+# ---- cross-validation
+# FOLDS = 2 (default): fit on the even events and validate on the odd ones, then the reverse; the summary gives the
+# combined gain and tells if the two fitted sets of thresholds agree. FOLDS = 1: fit on even only.
+FOLDS = 2
 
 # ---- rate matching
 # REF: none | defaults | db  (db = thresholds of the job log). One scan per MET threshold (GeV).
 REF = db
-REF_THRESHOLDS = 40,60,80
+REF_THRESHOLDS = 12,20,25,30
 # Z pT window of the efficiency figure of merit (GeV)
 PT_LO = 30
 PT_HI = 100
 
 # ---- run
 # 0 = all events of each sample
-MAX_EVENTS = 2000
+MAX_EVENTS = 0
 OUTDIR = scan_mu138
 
 # ---- optional, defaults in brackets

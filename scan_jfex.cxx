@@ -13,6 +13,7 @@
 //               --prefix jTower --ref db --ref-threshold 40,50,60 --coolinit-in JfexSystemSettings_test.coolinit
 //
 // Comma separated lists of files / patterns are accepted for --zb-file and --z-file.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -57,6 +58,13 @@ struct Options {
   // window on ActualMu (first element), applied to the ZeroBias and to the Z sample separately;
   // hi <= lo means no cut. Use it to compare samples at the same pile-up.
   double zbMuLo = 0.0, zbMuHi = 0.0, zMuLo = 0.0, zMuHi = 0.0;
+  // 1 or 2 folds: 2 = the fit is done twice, train on even / validate on odd and the reverse, and the
+  // validation results (disjoint halves) are combined: every event is validated by a fit that did not see it.
+  int folds = 2;
+  // reweight ZB and Z in ActualMu so that both have the same mu distribution (instead of / on top of the windows)
+  bool muReweight = false;
+  double muBin = 5.0;
+  bool muDiag = true;  // table of ActualMu (and of the pass flag) of every sample
 };
 
 bool parse(int argc, char** argv, Options& o) {
@@ -91,10 +99,18 @@ bool parse(int argc, char** argv, Options& o) {
     else if (k == "--zb-mu-hi") o.zbMuHi = std::atof(v.c_str());
     else if (k == "--z-mu-lo") o.zMuLo = std::atof(v.c_str());
     else if (k == "--z-mu-hi") o.zMuHi = std::atof(v.c_str());
+    else if (k == "--folds") o.folds = std::atoi(v.c_str());
+    else if (k == "--mu-reweight") o.muReweight = (std::atoi(v.c_str()) != 0);
+    else if (k == "--mu-bin") o.muBin = std::atof(v.c_str());
+    else if (k == "--mu-diag") o.muDiag = (std::atoi(v.c_str()) != 0);
     else {
       std::cerr << "unknown option " << k << "\n";
       return false;
     }
+  }
+  if (o.folds < 1 || o.folds > 2 || o.muBin <= 0.0) {
+    std::cerr << "--folds must be 1 or 2 and --mu-bin > 0\n";
+    return false;
   }
   if (o.zbFile.empty() || o.zFile.empty() || o.weights.empty()) {
     std::cerr << "--zb-file, --z-file and --weights are required\n";
@@ -108,7 +124,7 @@ bool parse(int argc, char** argv, Options& o) {
 // with that flag false are skipped.
 bool load(const std::string& files, const std::string& treeName, const std::string& prefix,
           const std::string& dimuonBranch, const std::string& passBranch, long maxEvents,
-          double muLo, double muHi, const jfexpu::Weights& weights, jfexpu::Sample& out) {
+          double muLo, double muHi, bool readMu, const jfexpu::Weights& weights, jfexpu::Sample& out) {
   TChain chain(treeName.c_str());
   for (const auto& f : split(files, ',')) chain.Add(f.c_str());
   if (chain.GetEntries() <= 0) {
@@ -127,10 +143,16 @@ bool load(const std::string& files, const std::string& treeName, const std::stri
   if (!passBranch.empty()) pass = new TTreeReaderValue<std::vector<bool>>(reader, passBranch.c_str());
   const bool useMu = (muHi > muLo);
   TTreeReaderArray<float>* mu = nullptr;  // ActualMu is a vector<float>, first element used
-  if (useMu) mu = new TTreeReaderArray<float>(reader, "ActualMu");
+  if (useMu || readMu) mu = new TTreeReaderArray<float>(reader, "ActualMu");
+  // table per slice of mu of 10: entries read, flag true, kept (flag = pass branch if any)
+  const int nTab = 30;
+  std::vector<long> tRead(nTab, 0), tFlag(nTab, 0), tKept(nTab, 0);
+  auto tbin = [&](double m) { return std::max(0, std::min(nTab - 1, static_cast<int>(std::floor(m / 10.0)))); };
   if (maxEvents > 0) reader.SetEntriesRange(0, maxEvents);
 
   long nRead = 0, nKept = 0;
+  long nNoTower = 0, nPassEmpty = 0, nPassFalse = 0, nNoMu = 0, nMuOut = 0, nNoZ = 0;
+  double muMin = 1e9, muMax = -1e9;
   while (reader.Next()) {
     if (reader.GetEntryStatus() != TTreeReader::kEntryValid) {
       std::cerr << "problem reading entry " << nRead << " (branch name or type mismatch?)\n";
@@ -140,23 +162,50 @@ bool load(const std::string& files, const std::string& treeName, const std::stri
       return false;
     }
     ++nRead;
-    if (etMeV.GetSize() == 0) continue;  // e.g. prescaled data towers: no tower in this event
-    if (pass && (**pass).empty()) continue;
-    if (pass && !(**pass)[0]) continue;
+    if (useMu && mu->GetSize() > 0) {
+      muMin = std::min(muMin, static_cast<double>((*mu)[0]));
+      muMax = std::max(muMax, static_cast<double>((*mu)[0]));
+    }
+    const int tb = (mu && mu->GetSize() > 0) ? tbin((*mu)[0]) : -1;
+    if (tb >= 0) ++tRead[tb];
+    if (etMeV.GetSize() == 0) {  // e.g. prescaled data towers: no tower in this event
+      ++nNoTower;
+      continue;
+    }
+    if (pass && (**pass).empty()) {
+      ++nPassEmpty;
+      continue;
+    }
+    if (pass && !(**pass)[0]) {
+      ++nPassFalse;
+      continue;
+    }
+    if (tb >= 0) ++tFlag[tb];
     if (useMu) {
-      if (mu->GetSize() == 0) continue;
+      if (mu->GetSize() == 0) {
+        ++nNoMu;
+        continue;
+      }
       const double m = (*mu)[0];
-      if (m < muLo || m >= muHi) continue;
+      if (m < muLo || m >= muHi) {
+        ++nMuOut;
+        continue;
+      }
     }
     double ptGeV = -1.0;
     if (pt) {
       ptGeV = **pt / 1000.0;
-      if (ptGeV <= 0.0) continue;
+      if (ptGeV <= 0.0) {
+        ++nNoZ;
+        continue;
+      }
     }
     for (std::size_t k = 0; k < etMeV.GetSize(); ++k)
       out.ts.addTower(static_cast<int>(etMeV[k]), eta[k], phi[k], src[k], simId[k], weights);
     out.ts.endEvent();
     out.ptGeV.push_back(ptGeV);
+    if (mu) out.mu.push_back(mu->GetSize() > 0 ? static_cast<double>((*mu)[0]) : -1.0);
+    if (tb >= 0) ++tKept[tb];
     ++nKept;
   }
   delete pt;
@@ -165,6 +214,23 @@ bool load(const std::string& files, const std::string& treeName, const std::stri
   std::printf("  %-40s read %ld entries, kept %ld events, %zu towers (~%.0f MB)\n", files.c_str(),
               nRead, nKept, out.ts.nTowers(),
               static_cast<double>(out.ts.nTowers()) * sizeof(jfexpu::Tower) / 1.0e6);
+  std::printf("    rejected: no tower %ld, %s empty %ld, %s false %ld, no ActualMu %ld, outside mu window %ld, no Z (pT <= 0) %ld\n",
+              nNoTower, passBranch.empty() ? "pass flag" : passBranch.c_str(), nPassEmpty,
+              passBranch.empty() ? "pass flag" : passBranch.c_str(), nPassFalse, nNoMu, nMuOut, nNoZ);
+  if (mu && !tRead.empty()) {
+    long totRead = 0;
+    for (long v : tRead) totRead += v;
+    if (totRead > 0) {
+      std::printf("    ActualMu table (slices of 10): entries with ActualMu | %s | kept (all cuts)\n",
+                  passBranch.empty() ? "no flag" : (std::string("flag ") + passBranch + " true and towers present").c_str());
+      for (int b = 0; b < nTab; ++b)
+        if (tRead[b] > 0)
+          std::printf("      mu %3d-%3d  %7ld  %7ld (%5.1f %%)  %7ld\n", 10 * b, 10 * b + 10, tRead[b], tFlag[b],
+                      100.0 * static_cast<double>(tFlag[b]) / static_cast<double>(tRead[b]), tKept[b]);
+    }
+  }
+  if (useMu && muMax >= muMin)
+    std::printf("    ActualMu[0] seen in the first %ld entries: %.1f to %.1f, window [%.1f, %.1f)\n", nRead, muMin, muMax, muLo, muHi);
   return nKept > 0;
 }
 
@@ -208,7 +274,7 @@ int main(int argc, char** argv) {
   }
   if (!jfexpu::valid(start, setup)) {
     std::cerr << "invalid start point (need 0 <= low < high <= " << o.maxCount << ")\n";
-        std::cerr << "  got, in the order lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal:";
+    std::cerr << "  got, in the order lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal:";
     for (int i = 0; i < 8; ++i) std::cerr << " " << start[i];
     std::cerr << "\n";
     return 1;
@@ -216,8 +282,10 @@ int main(int argc, char** argv) {
 
   std::printf("Loading samples\n");
   jfexpu::Sample zb, z;
-  if (!load(o.zbFile, o.zbTree, o.prefix, "", o.zbPassBranch, o.maxEvents, o.zbMuLo, o.zbMuHi, weights, zb)) return 1;
-  if (!load(o.zFile, o.zTree, o.prefix, o.dimuonBranch, "", o.maxEvents, o.zMuLo, o.zMuHi, weights, z)) return 1;
+  const bool readMu = o.muDiag || o.muReweight;
+  if (!load(o.zbFile, o.zbTree, o.prefix, "", o.zbPassBranch, o.maxEvents, o.zbMuLo, o.zbMuHi, readMu, weights, zb)) return 1;
+  if (!load(o.zFile, o.zTree, o.prefix, o.dimuonBranch, "", o.maxEvents, o.zMuLo, o.zMuHi, readMu, weights, z)) return 1;
+  if (o.muReweight && !jfexpu::reweightInMu(zb, z, o.muBin)) return 1;
   if (zb.ts.nDuplicates() + z.ts.nDuplicates())
     std::printf("warning: %zu duplicated towers dropped\n", zb.ts.nDuplicates() + z.ts.nDuplicates());
   if (zb.ts.nMissingWeights() + z.ts.nMissingWeights())
@@ -235,33 +303,85 @@ int main(int argc, char** argv) {
   for (const auto& thrStr : split(o.refThresholds, ',')) {
     const double tRef = std::atof(thrStr.c_str());
     std::printf("\n=========== T_ref = %.1f GeV ===========\n", tRef);
-    const std::vector<double> metRefTrain = jfexpu::refMet(zb, ref, setup, jfexpu::Split::Train);
-    const double target = jfexpu::fractionAbove(metRefTrain, tRef);
-    std::printf("  target fraction on train ZB = %.5f\n", target);
-    if (target <= 0.0 || target >= 1.0) {
-      std::printf("  trivial target (0 or 1), skipping this threshold\n");
-      rc = 2;
-      continue;
-    }
-    jfexpu::ScanOutput res =
-        jfexpu::coordinateDescent(start, zb, z, target, setup, o.maxIter, o.step, true);
-    std::printf("  evaluations: %zu\n  best: %s\n", res.nEval,
-                jfexpu::countsToString(res.best).c_str());
 
-    std::FILE* csv = nullptr;
-    if (!o.outCsv.empty()) {
-      char name[1024];
-      std::snprintf(name, sizeof(name), "%s_Tref%.0f.csv", o.outCsv.c_str(), tRef);
-      csv = std::fopen(name, "w");
-    }
-    jfexpu::validate(res.best, ref, tRef, zb, z, setup, target, true, csv);
-    if (csv) std::fclose(csv);
+    struct FoldOut {
+      jfexpu::Counts best;
+      jfexpu::Validation val;
+      bool ok = false;
+    };
+    std::vector<FoldOut> outs;
 
-    if (!o.coolinitIn.empty()) {
-      char name[1024];
-      std::snprintf(name, sizeof(name), "%s_Tref%.0f", o.coolinitOut.c_str(), tRef);
-      const int n = jfexpu::rewriteCoolinit(o.coolinitIn, name, res.best);
-      std::printf("  coolinit written: %s (%d keys replaced, 8 expected)\n", name, n);
+    for (int fold = 0; fold < o.folds; ++fold) {
+      setup.trainParity = fold;  // fold 0: train even / validate odd, fold 1: the reverse
+      if (o.folds > 1)
+        std::printf("\n  ---- fold %d: train on %s events, validate on %s events ----\n", fold,
+                    fold == 0 ? "even" : "odd", fold == 0 ? "odd" : "even");
+      const std::vector<double> metRefTrain = jfexpu::refMet(zb, ref, setup, jfexpu::Split::Train);
+      const double target = jfexpu::fractionAbove(metRefTrain, tRef, zb.weights());
+      const double nTrainZb = jfexpu::effectiveCount(metRefTrain, zb.weights());
+      const double nTarget = target * nTrainZb;
+      std::printf("  target fraction on train ZB = %.5f  (= %.1f events out of %.0f%s)\n", target, nTarget,
+                  nTrainZb, zb.weights() ? " effective" : "");
+      if (nTarget < 30.0)
+        std::printf("  WARNING: only %.1f ZB events above T_ref in the train half. The rate is known to about %.0f %%\n"
+                    "           and the result is dominated by statistical fluctuations. Use a lower T_ref (target of at least\n"
+                    "           30 events) or more ZeroBias events.\n",
+                    nTarget, nTarget > 0 ? 100.0 / std::sqrt(nTarget) : 100.0);
+      if (target <= 0.0 || target >= 1.0) {
+        std::printf("  trivial target (0 or 1), skipping this threshold\n");
+        rc = 2;
+        continue;
+      }
+      jfexpu::ScanOutput res =
+          jfexpu::coordinateDescent(start, zb, z, target, setup, o.maxIter, o.step, true);
+      std::printf("  evaluations: %zu\n  best: %s\n", res.nEval,
+                  jfexpu::countsToString(res.best).c_str());
+
+      std::FILE* csv = nullptr;
+      if (!o.outCsv.empty()) {
+        char name[1024];
+        std::snprintf(name, sizeof(name), "%s_Tref%.0f_fold%d.csv", o.outCsv.c_str(), tRef, fold);
+        csv = std::fopen(name, "w");
+      }
+      FoldOut fo;
+      fo.best = res.best;
+      fo.val = jfexpu::validate(res.best, ref, tRef, zb, z, setup, target, true, csv);
+      fo.ok = true;
+      if (csv) std::fclose(csv);
+      outs.push_back(fo);
+
+      if (!o.coolinitIn.empty()) {
+        char name[1024];
+        std::snprintf(name, sizeof(name), "%s_Tref%.0f_fold%d", o.coolinitOut.c_str(), tRef, fold);
+        const int n = jfexpu::rewriteCoolinit(o.coolinitIn, name, res.best);
+        std::printf("  coolinit written: %s (%d keys replaced, 8 expected)\n", name, n);
+      }
+    }
+
+    if (outs.empty()) continue;
+    std::printf("\n  ---- summary T_ref = %.1f GeV (efficiency in [%.0f,%.0f) GeV, validation halves) ----\n", tRef,
+                o.ptLo, o.ptHi);
+    std::printf("  fold   best thresholds                                                 eff_ref          eff_new          gain\n");
+    double gainSum = 0.0, errSq = 0.0;
+    for (std::size_t f = 0; f < outs.size(); ++f) {
+      const auto& v = outs[f].val;
+      const double gain = v.effNewVal.eff - v.effRefVal.eff;
+      // the two efficiencies are measured on the same events (positively correlated): this error is conservative
+      const double err = std::sqrt(v.effNewVal.err * v.effNewVal.err + v.effRefVal.err * v.effRefVal.err);
+      gainSum += gain;
+      errSq += err * err;
+      std::printf("  %zu      %-60s  %.4f+-%.4f   %.4f+-%.4f   %+.4f +- %.4f\n", f,
+                  jfexpu::countsToString(outs[f].best).c_str(), v.effRefVal.eff, v.effRefVal.err,
+                  v.effNewVal.eff, v.effNewVal.err, gain, err);
+    }
+    const double n = static_cast<double>(outs.size());
+    std::printf("  combined gain (mean of the folds) = %+.4f +- %.4f  (%.1f sigma, conservative error)\n", gainSum / n,
+                std::sqrt(errSq) / n, errSq > 0 ? (gainSum / n) / (std::sqrt(errSq) / n) : 0.0);
+    if (outs.size() == 2) {
+      int maxDiff = 0;
+      for (int k = 0; k < 8; ++k) maxDiff = std::max(maxDiff, std::abs(outs[0].best[k] - outs[1].best[k]));
+      std::printf("  largest difference between the two fitted thresholds sets: %d counts%s\n", maxDiff,
+                  maxDiff > 8 ? "  -> the solution is not stable, do not use these values as they are" : "");
     }
   }
   return rc;

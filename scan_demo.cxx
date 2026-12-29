@@ -115,6 +115,44 @@ int main() {
     std::vector<double> pt = {40, 40, 40, 50, 50, 5};
     Eff e = efficiencyWindow(met, pt, 50.0, 30.0, 100.0);
     CHECK(e.n == 5 && std::fabs(e.eff - 3.0 / 5.0) < 1e-12, "efficiency window counts 3 of 5");
+    // weights: unit weights reproduce the unweighted results, zero weights drop events
+    std::vector<double> ones(v.size(), 1.0);
+    CHECK(std::fabs(thresholdForFraction(v, 0.10, &ones) - 89.0) < 1e-12, "weighted threshold with unit weights");
+    CHECK(std::fabs(fractionAbove(v, 89.0, &ones) - 0.10) < 1e-12, "weighted fraction with unit weights");
+    std::vector<double> half(v.size(), 1.0);
+    for (std::size_t i = 50; i < 100; ++i) half[i] = 0.0;  // drop 50..99
+    CHECK(std::fabs(fractionAbove(v, 24.0, &half) - 0.5) < 1e-12, "zero weights drop events (25..49 above 24 of 0..49)");
+    CHECK(std::fabs(effectiveCount(v, &half) - 50.0) < 1e-9, "effective count of 50 unit weights");
+    std::vector<double> w2(v.size(), 1.0);
+    for (std::size_t i = 0; i < 50; ++i) w2[i] = 3.0;
+    CHECK(std::fabs(fractionAbove(v, 49.0, &w2) - 0.25) < 1e-12, "weighted fraction (50 events of weight 3 below, 50 of 1 above)");
+    const double Tw = thresholdForFraction(v, 0.25, &w2);
+    CHECK(fractionAbove(v, Tw, &w2) <= 0.25 + 1e-12, "weighted threshold respects the target");
+    Eff ew = efficiencyWindow(met, pt, 50.0, 30.0, 100.0, &ones);
+    CHECK(std::fabs(ew.eff - e.eff) < 1e-12 && std::fabs(ew.neff - 5.0) < 1e-9, "weighted efficiency with unit weights");
+    CHECK(parityOf(Split::Train, 1) == 1 && parityOf(Split::Val, 1) == 0 && parityOf(Split::Train) == 0, "train parity swap");
+  }
+  {
+    // mu reweighting: ZB flat in mu 100..200, Z peaked in 140..160 only
+    Sample a, b;
+    for (int i = 0; i < 1000; ++i) {
+      a.mu.push_back(100.0 + 0.1 * i);
+      a.ptGeV.push_back(-1.0);
+    }
+    for (int i = 0; i < 400; ++i) {
+      b.mu.push_back(140.0 + 0.05 * i);
+      b.ptGeV.push_back(40.0);
+    }
+    CHECK(reweightInMu(a, b, 5.0, false), "reweightInMu runs");
+    double sa = 0, sb = 0;
+    for (std::size_t i = 0; i < a.mu.size(); ++i) {
+      if (a.mu[i] < 140.0 || a.mu[i] >= 160.0) CHECK(a.ew[i] == 0.0, "ZB weight 0 outside the Z range");
+      sa += a.ew[i];
+    }
+    for (double wv : b.ew) sb += wv;
+    CHECK(std::fabs(sa / 1000.0 - 0.2) < 1e-9, "ZB kept weight fraction 0.2 (flat vs flat)");
+    CHECK(std::fabs(sb / 400.0 - 0.2) < 1e-9, "Z weight 0.2 (the Z peak is 5 times denser than the flat ZB)");
+    CHECK(std::fabs(sa - 200.0) < 1e-9 && std::fabs(sb - 80.0) < 1e-9, "both samples then have the same shape (ZB 200 x 1, Z 400 x 0.2)");
   }
 
   std::printf("\n== toy samples ==\n");
@@ -161,6 +199,33 @@ int main() {
 
   const Validation v = validate(out.best, ref, tRef, zb, z, s, target, true);
   CHECK(std::fabs(v.rateNewVal - v.rateRefVal) < 0.05, "validation rate of new and ref compatible");
+
+  std::printf("\n== second fold (train on odd events) and mu weights on the toy ==\n");
+  {
+    ScanSetup s1 = s;
+    s1.trainParity = 1;
+    const std::vector<double> refTrain1 = refMet(zb, ref, s1, Split::Train);
+    const double target1 = fractionAbove(refTrain1, tRef);
+    ScanOutput out1 = coordinateDescent(start, zb, z, target1, s1, 30, 4, false);
+    const Validation v1 = validate(out1.best, ref, tRef, zb, z, s1, target1, false);
+    std::printf("  fold 1 best: %s, val eff ref %.4f new %.4f\n", countsToString(out1.best).c_str(),
+                v1.effRefVal.eff, v1.effNewVal.eff);
+    CHECK(valid(out1.best, s1) && out1.trainRes.eff >= out1.history.front().res.eff - 1e-12, "fold 1 scan is sane");
+    CHECK(std::fabs(v1.rateNewVal - v1.rateRefVal) < 0.05, "fold 1 validation rates compatible");
+    // random-like weights: run the weighted path end to end
+    Sample zbw = zb, zw = z;
+    zbw.ew.assign(zbw.ts.nEvents(), 1.0);
+    zw.ew.assign(zw.ts.nEvents(), 1.0);
+    for (std::size_t i = 0; i < zbw.ew.size(); ++i) zbw.ew[i] = 0.5 + 0.5 * ((i * 7) % 5) / 4.0;
+    for (std::size_t i = 0; i < zw.ew.size(); ++i) zw.ew[i] = 0.5 + 0.5 * ((i * 3) % 5) / 4.0;
+    const double tgtW = fractionAbove(refMet(zbw, ref, s, Split::Train), tRef, zbw.weights());
+    ScanOutput outW = coordinateDescent(start, zbw, zw, tgtW, s, 30, 4, false);
+    const Validation vW = validate(outW.best, ref, tRef, zbw, zw, s, tgtW, false);
+    std::printf("  weighted: target %.4f, best %s, val eff ref %.4f new %.4f (neff Z %.0f)\n", tgtW,
+                countsToString(outW.best).c_str(), vW.effRefVal.eff, vW.effNewVal.eff, vW.effNewVal.neff);
+    CHECK(valid(outW.best, s) && vW.effNewVal.neff > 0.0 && vW.effNewVal.neff <= static_cast<double>(vW.effNewVal.n) + 1e-9,
+          "weighted scan runs, neff <= n");
+  }
 
   std::printf("\n== no correction as extra reference point ==\n");
   {

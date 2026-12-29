@@ -42,67 +42,138 @@ namespace jfexpu {
 struct Sample {
   TowerSet ts;
   std::vector<double> ptGeV;  // dimuon pT per event, <= 0 means "not usable" (ZB: unused)
+  std::vector<double> mu;     // ActualMu[0] per event (empty if not read)
+  std::vector<double> ew;     // event weight (empty = all 1), e.g. from the mu reweighting
+  const std::vector<double>* weights() const { return ew.empty() ? nullptr : &ew; }
 };
 
 enum class Split { All, Train, Val };
 
-inline int parityOf(Split s) { return s == Split::All ? -1 : (s == Split::Train ? 0 : 1); }
+// trainParity: parity of the event index used as train half (0 = even, 1 = odd); the other half validates
+inline int parityOf(Split s, int trainParity = 0) {
+  return s == Split::All ? -1 : (s == Split::Train ? trainParity : 1 - trainParity);
+}
 
 // ------------------------------------------------------------- statistics
 
-// fraction of non-NaN entries with met > thr (strict)
-inline double fractionAbove(const std::vector<double>& met, double thr) {
-  std::size_t n = 0, pass = 0;
-  for (double m : met) {
-    if (std::isnan(m)) continue;
-    ++n;
-    if (m > thr) ++pass;
+// Event weights: ew == nullptr means all weights 1. Weighted statistics use the Kish effective number of
+// events neff = (sum w)^2 / sum w^2 for the binomial errors.
+
+inline double weightOf(const std::vector<double>* ew, std::size_t i) {
+  return (ew && i < ew->size()) ? (*ew)[i] : 1.0;
+}
+
+// fraction of non-NaN entries with met > thr (strict), weighted
+inline double fractionAbove(const std::vector<double>& met, double thr, const std::vector<double>* ew = nullptr) {
+  double n = 0.0, pass = 0.0;
+  for (std::size_t i = 0; i < met.size(); ++i) {
+    if (std::isnan(met[i])) continue;
+    const double w = weightOf(ew, i);
+    n += w;
+    if (met[i] > thr) pass += w;
   }
-  return n ? static_cast<double>(pass) / static_cast<double>(n) : 0.0;
+  return n > 0.0 ? pass / n : 0.0;
+}
+
+// number of non-NaN entries (events of the selected parity)
+inline std::size_t countValid(const std::vector<double>& met) {
+  std::size_t n = 0;
+  for (double m : met)
+    if (!std::isnan(m)) ++n;
+  return n;
+}
+
+// effective number of non-NaN entries (= countValid for unit weights)
+inline double effectiveCount(const std::vector<double>& met, const std::vector<double>* ew = nullptr) {
+  double s = 0.0, s2 = 0.0;
+  for (std::size_t i = 0; i < met.size(); ++i) {
+    if (std::isnan(met[i])) continue;
+    const double w = weightOf(ew, i);
+    s += w;
+    s2 += w * w;
+  }
+  return s2 > 0.0 ? s * s / s2 : 0.0;
 }
 
 // Smallest threshold T such that fraction(met > T) <= target.
 // Returns -1 if even T = -1 satisfies it (target >= 1), i.e. everything passes.
-inline double thresholdForFraction(const std::vector<double>& met, double target) {
-  std::vector<double> v;
+inline double thresholdForFraction(const std::vector<double>& met, double target,
+                                   const std::vector<double>* ew = nullptr) {
+  if (!ew) {
+    std::vector<double> v;
+    v.reserve(met.size());
+    for (double m : met)
+      if (!std::isnan(m)) v.push_back(m);
+    if (v.empty()) return -1.0;
+    std::sort(v.begin(), v.end(), [](double a, double b) { return a > b; });
+    const double nd = static_cast<double>(v.size());
+    const std::size_t allowed = static_cast<std::size_t>(std::floor(target * nd + 1e-9));
+    if (allowed >= v.size()) return -1.0;
+    return v[allowed];  // events strictly above v[allowed] number at most 'allowed'
+  }
+  std::vector<std::pair<double, double>> v;  // (met, weight)
   v.reserve(met.size());
-  for (double m : met)
-    if (!std::isnan(m)) v.push_back(m);
+  double wtot = 0.0;
+  for (std::size_t i = 0; i < met.size(); ++i) {
+    if (std::isnan(met[i])) continue;
+    const double w = weightOf(ew, i);
+    if (w <= 0.0) continue;
+    v.emplace_back(met[i], w);
+    wtot += w;
+  }
   if (v.empty()) return -1.0;
-  std::sort(v.begin(), v.end(), [](double a, double b) { return a > b; });
-  const double nd = static_cast<double>(v.size());
-  const std::size_t allowed = static_cast<std::size_t>(std::floor(target * nd + 1e-9));
-  if (allowed >= v.size()) return -1.0;
-  return v[allowed];  // events strictly above v[allowed] number at most 'allowed'
+  std::sort(v.begin(), v.end(), [](const std::pair<double, double>& a, const std::pair<double, double>& b) {
+    return a.first > b.first;
+  });
+  const double lim = target * wtot + 1e-9 * wtot;
+  double cum = 0.0;
+  for (const auto& e : v) {
+    cum += e.second;
+    if (cum > lim) return e.first;
+  }
+  return -1.0;
 }
 
 struct Eff {
   double eff = 0.0;
   double err = 0.0;
-  std::size_t n = 0;
+  std::size_t n = 0;   // number of events
+  double neff = 0.0;   // effective number of events (= n for unit weights)
 };
 
 inline Eff binomial(std::size_t pass, std::size_t n) {
   Eff e;
   e.n = n;
+  e.neff = static_cast<double>(n);
   if (n == 0) return e;
   e.eff = static_cast<double>(pass) / static_cast<double>(n);
   e.err = std::sqrt(e.eff * (1.0 - e.eff) / static_cast<double>(n));
   return e;
 }
 
-// efficiency of (met > T) for events with pt in [lo, hi)
+// efficiency of (met > T) for events with pt in [lo, hi), weighted
 inline Eff efficiencyWindow(const std::vector<double>& met, const std::vector<double>& pt, double T,
-                            double lo, double hi) {
-  std::size_t n = 0, pass = 0;
+                            double lo, double hi, const std::vector<double>* ew = nullptr) {
+  std::size_t n = 0;
+  double sw = 0.0, sw2 = 0.0, swp = 0.0;
   const std::size_t N = std::min(met.size(), pt.size());
   for (std::size_t i = 0; i < N; ++i) {
     if (std::isnan(met[i]) || pt[i] <= 0.0) continue;
     if (pt[i] < lo || pt[i] >= hi) continue;
+    const double w = weightOf(ew, i);
+    if (w <= 0.0) continue;
     ++n;
-    if (met[i] > T) ++pass;
+    sw += w;
+    sw2 += w * w;
+    if (met[i] > T) swp += w;
   }
-  return binomial(pass, n);
+  Eff e;
+  e.n = n;
+  if (n == 0 || sw <= 0.0) return e;
+  e.eff = swp / sw;
+  e.neff = sw * sw / sw2;
+  e.err = std::sqrt(std::max(0.0, e.eff * (1.0 - e.eff)) / e.neff);
+  return e;
 }
 
 struct TurnOnBin {
@@ -111,10 +182,11 @@ struct TurnOnBin {
 };
 
 inline std::vector<TurnOnBin> turnOn(const std::vector<double>& met, const std::vector<double>& pt,
-                                     double T, double width = 10.0, double maxPt = 200.0) {
+                                     double T, double width = 10.0, double maxPt = 200.0,
+                                     const std::vector<double>* ew = nullptr) {
   std::vector<TurnOnBin> out;
   for (double lo = 0.0; lo < maxPt - 1e-9; lo += width) {
-    out.push_back(TurnOnBin{lo, lo + width, efficiencyWindow(met, pt, T, lo, lo + width)});
+    out.push_back(TurnOnBin{lo, lo + width, efficiencyWindow(met, pt, T, lo, lo + width, ew)});
   }
   return out;
 }
@@ -143,6 +215,7 @@ struct ScanSetup {
   double ptLo = 30.0;  // GeV, window of the figure of merit
   double ptHi = 100.0;
   int maxCount = 255;  // upper bound of every integer threshold
+  int trainParity = 0;  // parity of the event index of the train half (0 even, 1 odd); the other half validates
 };
 
 using Counts = std::array<int, 8>;  // low[0..3], high[0..3] in the order Em, HadTrex, HadLar, Fcal
@@ -206,10 +279,10 @@ inline std::vector<double> metOf(const TowerSet& ts, const Params* p, const Scan
 inline Result evaluateMatched(const Params* params, const Sample& zb, const Sample& z,
                               double targetFraction, const ScanSetup& s, Split split) {
   Result r;
-  const std::vector<double> metZb = metOf(zb.ts, params, s, parityOf(split), s.fw);
-  r.T = thresholdForFraction(metZb, targetFraction);
-  const std::vector<double> metZ = metOf(z.ts, params, s, parityOf(split), s.fw);
-  const Eff e = efficiencyWindow(metZ, z.ptGeV, r.T, s.ptLo, s.ptHi);
+  const std::vector<double> metZb = metOf(zb.ts, params, s, parityOf(split, s.trainParity), s.fw);
+  r.T = thresholdForFraction(metZb, targetFraction, zb.weights());
+  const std::vector<double> metZ = metOf(z.ts, params, s, parityOf(split, s.trainParity), s.fw);
+  const Eff e = efficiencyWindow(metZ, z.ptGeV, r.T, s.ptLo, s.ptHi, z.weights());
   r.eff = e.eff;
   r.err = e.err;
   r.n = e.n;
@@ -315,7 +388,7 @@ inline const char* refName(RefKind k) {
 
 // MET of the reference algorithm on a sample for a given split
 inline std::vector<double> refMet(const Sample& smp, RefKind k, const ScanSetup& s, Split split) {
-  const int par = parityOf(split);
+  const int par = parityOf(split, s.trainParity);
   if (k == RefKind::None) return metOf(smp.ts, nullptr, s, par, s.fw);
   // Defaults: repo tool defaults (float, MeV). Db: the configuration of the baseline job
   // (runCounts: EM 20/80, HadLar 20/64, HadHec 16/36, HadTrex 0/3, FCAL 22/80).
@@ -346,30 +419,37 @@ inline Validation validate(const Counts& best, RefKind ref, double tRef, const S
   const Params pBest = toMev(best, s);
 
   // threshold fixed on the train ZB
-  const std::vector<double> zbTrain = metOf(zb.ts, &pBest, s, 0, s.fw);
-  v.tNewTrain = thresholdForFraction(zbTrain, targetFraction);
+  const int parTrain = s.trainParity, parVal = 1 - s.trainParity;
+  const std::vector<double> zbTrain = metOf(zb.ts, &pBest, s, parTrain, s.fw);
+  v.tNewTrain = thresholdForFraction(zbTrain, targetFraction, zb.weights());
 
   // rates on the validation ZB
   const std::vector<double> zbRefVal = refMet(zb, ref, s, Split::Val);
-  const std::vector<double> zbNewVal = metOf(zb.ts, &pBest, s, 1, s.fw);
-  v.rateRefVal = fractionAbove(zbRefVal, tRef);
-  v.rateNewVal = fractionAbove(zbNewVal, v.tNewTrain);
+  const std::vector<double> zbNewVal = metOf(zb.ts, &pBest, s, parVal, s.fw);
+  v.rateRefVal = fractionAbove(zbRefVal, tRef, zb.weights());
+  v.rateNewVal = fractionAbove(zbNewVal, v.tNewTrain, zb.weights());
 
   // efficiencies on the validation Z
   const std::vector<double> zRefVal = refMet(z, ref, s, Split::Val);
-  const std::vector<double> zNewVal = metOf(z.ts, &pBest, s, 1, s.fw);
-  v.effRefVal = efficiencyWindow(zRefVal, z.ptGeV, tRef, s.ptLo, s.ptHi);
-  v.effNewVal = efficiencyWindow(zNewVal, z.ptGeV, v.tNewTrain, s.ptLo, s.ptHi);
+  const std::vector<double> zNewVal = metOf(z.ts, &pBest, s, parVal, s.fw);
+  v.effRefVal = efficiencyWindow(zRefVal, z.ptGeV, tRef, s.ptLo, s.ptHi, z.weights());
+  v.effNewVal = efficiencyWindow(zNewVal, z.ptGeV, v.tNewTrain, s.ptLo, s.ptHi, z.weights());
 
-  const auto tRefTab = turnOn(zRefVal, z.ptGeV, tRef);
-  const auto tNewTab = turnOn(zNewVal, z.ptGeV, v.tNewTrain);
+  const auto tRefTab = turnOn(zRefVal, z.ptGeV, tRef, 10.0, 200.0, z.weights());
+  const auto tNewTab = turnOn(zNewVal, z.ptGeV, v.tNewTrain, 10.0, 200.0, z.weights());
   v.pt95Ref = pt95(tRefTab);
   v.pt95New = pt95(tNewTab);
 
   if (printTable) {
-    std::printf("\n  Validation (odd events): T_new fixed on train ZB = %.2f GeV\n", v.tNewTrain);
+    std::printf("\n  Validation (%s events, train = %s): T_new fixed on train ZB = %.2f GeV\n",
+                parVal == 1 ? "odd" : "even", parTrain == 0 ? "even" : "odd", v.tNewTrain);
     std::printf("    rate ref (T_ref=%.1f) = %.5f   rate new = %.5f   (target %.5f)\n", tRef,
                 v.rateRefVal, v.rateNewVal, targetFraction);
+    std::printf("    validation ZB events above threshold (effective counts): ref = %.0f, new = %.0f (out of %.0f), a Poisson error of\n"
+                "    sqrt(n) applies to each, new/ref = %.2f\n",
+                v.rateRefVal * effectiveCount(zbRefVal, zb.weights()), v.rateNewVal * effectiveCount(zbNewVal, zb.weights()),
+                effectiveCount(zbNewVal, zb.weights()),
+                v.rateRefVal > 0 ? v.rateNewVal / v.rateRefVal : 0.0);
     std::printf("    eff in [%.0f,%.0f) GeV: ref = %.4f +- %.4f   new = %.4f +- %.4f\n", s.ptLo,
                 s.ptHi, v.effRefVal.eff, v.effRefVal.err, v.effNewVal.eff, v.effNewVal.err);
     std::printf("    pT at 95%% efficiency: ref = %.1f  new = %.1f GeV\n", v.pt95Ref, v.pt95New);
@@ -388,6 +468,50 @@ inline Validation validate(const Counts& best, RefKind ref, double tRef, const S
                    tNewTab[i].e.err);
   }
   return v;
+}
+
+// ------------------------------------------------------- mu reweighting
+
+// Gives the ZB and the Z samples the same distribution of ActualMu. The common target density is
+// the bin by bin minimum of the two normalised densities, so no weight exceeds 1 and no event is
+// counted more than once: wZB = t / pZB, wZ = t / pZ. Events in bins where the other sample is
+// empty get weight 0. Needs Sample::mu filled in both samples.
+inline bool reweightInMu(Sample& zb, Sample& z, double binWidth, bool verbose = true) {
+  if (zb.mu.size() != zb.ptGeV.size() || z.mu.size() != z.ptGeV.size() || zb.mu.empty() || z.mu.empty()) {
+    std::fprintf(stderr, "mu reweighting: ActualMu not available in both samples\n");
+    return false;
+  }
+  const int nb = 400;  // up to 400 / binWidth... bins are indexed by floor(mu / binWidth), clipped
+  std::vector<double> hz(nb, 0.0), hb(nb, 0.0);
+  auto bin = [&](double m) { return std::max(0, std::min(nb - 1, static_cast<int>(std::floor(m / binWidth)))); };
+  for (double m : zb.mu) hb[bin(m)] += 1.0;
+  for (double m : z.mu) hz[bin(m)] += 1.0;
+  const double nzb = static_cast<double>(zb.mu.size()), nz = static_cast<double>(z.mu.size());
+  std::vector<double> wb(nb, 0.0), wz(nb, 0.0);
+  for (int b = 0; b < nb; ++b) {
+    const double pb = hb[b] / nzb, pz = hz[b] / nz;
+    const double t = std::min(pb, pz);
+    if (pb > 0.0) wb[b] = t / pb;
+    if (pz > 0.0) wz[b] = t / pz;
+  }
+  zb.ew.assign(zb.mu.size(), 0.0);
+  z.ew.assign(z.mu.size(), 0.0);
+  for (std::size_t i = 0; i < zb.mu.size(); ++i) zb.ew[i] = wb[bin(zb.mu[i])];
+  for (std::size_t i = 0; i < z.mu.size(); ++i) z.ew[i] = wz[bin(z.mu[i])];
+  if (verbose) {
+    std::printf("\nmu reweighting (bin %.1f): common density = min(pZB, pZ)\n", binWidth);
+    std::printf("    mu bin        nZB      nZ   weight ZB  weight Z\n");
+    for (int b = 0; b < nb; ++b)
+      if (hb[b] > 0.0 || hz[b] > 0.0)
+        std::printf("   %5.1f-%5.1f  %6.0f  %6.0f   %7.3f   %7.3f\n", b * binWidth, (b + 1) * binWidth, hb[b], hz[b],
+                    wb[b], wz[b]);
+    double s = 0, s2 = 0, t = 0, t2 = 0;
+    for (double w : zb.ew) { s += w; s2 += w * w; }
+    for (double w : z.ew) { t += w; t2 += w * w; }
+    std::printf("   effective statistics: ZB %.0f of %zu events, Z %.0f of %zu events\n",
+                s2 > 0 ? s * s / s2 : 0.0, zb.mu.size(), t2 > 0 ? t * t / t2 : 0.0, z.mu.size());
+  }
+  return true;
 }
 
 // ------------------------------------------------------------- coolinit

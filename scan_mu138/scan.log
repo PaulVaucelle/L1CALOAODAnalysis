@@ -1,2 +1,218 @@
 Loading samples
-  /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root read 2000 entries, kept 0 events, 0 towers (~0 MB)
+  /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root read 40765 entries, kept 5080 events, 39014400 towers (~2185 MB)
+    rejected: no tower 0, PassZB empty 0, PassZB false 13739, no ActualMu 0, outside mu window 21946, no Z (pT <= 0) 0
+    ActualMu[0] seen in the first 40765 entries: 0.0 to 165.3, window [130.0, 146.0)
+  /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root read 14138 entries, kept 2028 events, 15575040 towers (~872 MB)
+    rejected: no tower 0, pass flag empty 0, pass flag false 0, no ActualMu 0, outside mu window 11506, no Z (pT <= 0) 604
+    ActualMu[0] seen in the first 14138 entries: 36.9 to 164.7, window [130.0, 146.0)
+
+Reference algorithm: db
+Start point of the scan: low[Em,Trex,HadLar,Fcal]=(20,0,20,22) high=(80,3,64,80)
+Counts to MeV: LAr 25 MeV/count, Tile 500 MeV/count
+
+=========== T_ref = 12.0 GeV ===========
+  target fraction on train ZB = 0.62283  (= 3164.0 events out of 5080)
+  start  low[Em,Trex,HadLar,Fcal]=(20,0,20,22) high=(80,3,64,80)  T=12.00  eff=0.8020 +- 0.0284 (n=197)
+  it  1 c0 low[Em,Trex,HadLar,Fcal]=(12,0,20,22) high=(80,3,64,80)  T=12.41  eff=0.8325 +- 0.0266
+  it  1 c5 low[Em,Trex,HadLar,Fcal]=(12,0,20,22) high=(80,5,64,80)  T=11.99  eff=0.8426 +- 0.0259
+  it  1 c6 low[Em,Trex,HadLar,Fcal]=(12,0,20,22) high=(80,5,56,80)  T=11.96  eff=0.8426 +- 0.0259
+  it  2 c0 low[Em,Trex,HadLar,Fcal]=(16,0,20,22) high=(80,5,56,80)  T=11.66  eff=0.8477 +- 0.0256
+  it  2 c7 low[Em,Trex,HadLar,Fcal]=(16,0,20,22) high=(80,5,56,84)  T=11.65  eff=0.8477 +- 0.0256
+  no improvement, step -> 2
+  it  4 c4 low[Em,Trex,HadLar,Fcal]=(16,0,20,22) high=(82,5,56,84)  T=11.68  eff=0.8528 +- 0.0252
+  no improvement, step -> 1
+  it  6 c4 low[Em,Trex,HadLar,Fcal]=(16,0,20,22) high=(81,5,56,84)  T=11.66  eff=0.8528 +- 0.0252
+  it  6 c6 low[Em,Trex,HadLar,Fcal]=(16,0,20,22) high=(81,5,57,84)  T=11.65  eff=0.8528 +- 0.0252
+  evaluations: 165
+  best: low[Em,Trex,HadLar,Fcal]=(16,0,20,22) high=(81,5,57,84)
+
+  Validation (odd events): T_new fixed on train ZB = 11.65 GeV
+    rate ref (T_ref=12.0) = 0.62874   rate new = 0.64094   (target 0.62283)
+    validation ZB events above threshold: ref = 3194, new = 3256 (out of 5080), a Poisson error of
+    sqrt(n) applies to each, new/ref = 1.02
+    eff in [30,100) GeV: ref = 0.7696 +- 0.0295   new = 0.7794 +- 0.0290
+    pT at 95% efficiency: ref = 75.0  new = 85.0 GeV
+
+    pT bin (GeV)    n     eff_ref          eff_new
+      0 -  10     406   0.655 +- 0.024   0.653 +- 0.024
+     10 -  20     251   0.645 +- 0.030   0.649 +- 0.030
+     20 -  30     128   0.719 +- 0.040   0.734 +- 0.039
+     30 -  40      87   0.724 +- 0.048   0.759 +- 0.046
+     40 -  50      38   0.632 +- 0.078   0.632 +- 0.078
+     50 -  60      25   0.840 +- 0.073   0.840 +- 0.073
+     60 -  70      20   0.800 +- 0.089   0.800 +- 0.089
+     70 -  80      13   1.000 +- 0.000   0.923 +- 0.074
+     80 -  90       9   1.000 +- 0.000   1.000 +- 0.000
+     90 - 100      12   0.917 +- 0.080   0.917 +- 0.080
+    100 - 110       7   1.000 +- 0.000   1.000 +- 0.000
+    110 - 120       8   0.875 +- 0.117   0.875 +- 0.117
+    120 - 130       3   1.000 +- 0.000   1.000 +- 0.000
+    130 - 140       0   0.000 +- 0.000   0.000 +- 0.000
+    140 - 150       3   1.000 +- 0.000   1.000 +- 0.000
+    150 - 160       0   0.000 +- 0.000   0.000 +- 0.000
+    160 - 170       2   1.000 +- 0.000   1.000 +- 0.000
+    170 - 180       1   1.000 +- 0.000   1.000 +- 0.000
+    180 - 190       0   0.000 +- 0.000   0.000 +- 0.000
+    190 - 200       0   0.000 +- 0.000   0.000 +- 0.000
+  coolinit written: scan_mu138/JfexSystemSettings_scan.coolinit_Tref12 (8 keys replaced, 8 expected)
+
+=========== T_ref = 20.0 GeV ===========
+  target fraction on train ZB = 0.33071  (= 1680.0 events out of 5080)
+  start  low[Em,Trex,HadLar,Fcal]=(20,0,20,22) high=(80,3,64,80)  T=20.00  eff=0.5330 +- 0.0355 (n=197)
+  it  1 c2 low[Em,Trex,HadLar,Fcal]=(20,0,12,22) high=(80,3,64,80)  T=18.87  eff=0.5533 +- 0.0354
+  it  1 c3 low[Em,Trex,HadLar,Fcal]=(20,0,12,14) high=(80,3,64,80)  T=14.90  eff=0.6142 +- 0.0347
+  it  1 c4 low[Em,Trex,HadLar,Fcal]=(20,0,12,14) high=(72,3,64,80)  T=14.98  eff=0.6244 +- 0.0345
+  no improvement, step -> 2
+  it  3 c4 low[Em,Trex,HadLar,Fcal]=(20,0,12,14) high=(74,3,64,80)  T=14.95  eff=0.6244 +- 0.0345
+  it  3 c7 low[Em,Trex,HadLar,Fcal]=(20,0,12,14) high=(74,3,64,76)  T=14.94  eff=0.6244 +- 0.0345
+  it  4 c0 low[Em,Trex,HadLar,Fcal]=(18,0,12,14) high=(74,3,64,76)  T=15.01  eff=0.6345 +- 0.0343
+  no improvement, step -> 1
+  evaluations: 110
+  best: low[Em,Trex,HadLar,Fcal]=(18,0,12,14) high=(74,3,64,76)
+
+  Validation (odd events): T_new fixed on train ZB = 15.01 GeV
+    rate ref (T_ref=20.0) = 0.34685   rate new = 0.32441   (target 0.33071)
+    validation ZB events above threshold: ref = 1762, new = 1648 (out of 5080), a Poisson error of
+    sqrt(n) applies to each, new/ref = 0.94
+    eff in [30,100) GeV: ref = 0.5147 +- 0.0350   new = 0.5490 +- 0.0348
+    pT at 95% efficiency: ref = 85.0  new = 105.0 GeV
+
+    pT bin (GeV)    n     eff_ref          eff_new
+      0 -  10     406   0.350 +- 0.024   0.320 +- 0.023
+     10 -  20     251   0.410 +- 0.031   0.375 +- 0.031
+     20 -  30     128   0.383 +- 0.043   0.414 +- 0.044
+     30 -  40      87   0.391 +- 0.052   0.425 +- 0.053
+     40 -  50      38   0.421 +- 0.080   0.474 +- 0.081
+     50 -  60      25   0.560 +- 0.099   0.480 +- 0.100
+     60 -  70      20   0.600 +- 0.110   0.750 +- 0.097
+     70 -  80      13   0.769 +- 0.117   0.846 +- 0.100
+     80 -  90       9   1.000 +- 0.000   0.889 +- 0.105
+     90 - 100      12   0.833 +- 0.108   0.917 +- 0.080
+    100 - 110       7   0.857 +- 0.132   1.000 +- 0.000
+    110 - 120       8   0.750 +- 0.153   0.875 +- 0.117
+    120 - 130       3   1.000 +- 0.000   1.000 +- 0.000
+    130 - 140       0   0.000 +- 0.000   0.000 +- 0.000
+    140 - 150       3   1.000 +- 0.000   1.000 +- 0.000
+    150 - 160       0   0.000 +- 0.000   0.000 +- 0.000
+    160 - 170       2   1.000 +- 0.000   1.000 +- 0.000
+    170 - 180       1   1.000 +- 0.000   1.000 +- 0.000
+    180 - 190       0   0.000 +- 0.000   0.000 +- 0.000
+    190 - 200       0   0.000 +- 0.000   0.000 +- 0.000
+  coolinit written: scan_mu138/JfexSystemSettings_scan.coolinit_Tref20 (8 keys replaced, 8 expected)
+
+=========== T_ref = 25.0 GeV ===========
+  target fraction on train ZB = 0.20945  (= 1064.0 events out of 5080)
+  start  low[Em,Trex,HadLar,Fcal]=(20,0,20,22) high=(80,3,64,80)  T=25.00  eff=0.3706 +- 0.0344 (n=197)
+  it  1 c0 low[Em,Trex,HadLar,Fcal]=(12,0,20,22) high=(80,3,64,80)  T=25.74  eff=0.4061 +- 0.0350
+  it  1 c2 low[Em,Trex,HadLar,Fcal]=(12,0,12,22) high=(80,3,64,80)  T=24.96  eff=0.4264 +- 0.0352
+  it  1 c3 low[Em,Trex,HadLar,Fcal]=(12,0,12,14) high=(80,3,64,80)  T=19.35  eff=0.4772 +- 0.0356
+  it  1 c4 low[Em,Trex,HadLar,Fcal]=(12,0,12,14) high=(84,3,64,80)  T=19.21  eff=0.4772 +- 0.0356
+  it  1 c7 low[Em,Trex,HadLar,Fcal]=(12,0,12,14) high=(84,3,64,76)  T=19.15  eff=0.4772 +- 0.0356
+  it  2 c0 low[Em,Trex,HadLar,Fcal]=(16,0,12,14) high=(84,3,64,76)  T=18.62  eff=0.4924 +- 0.0356
+  it  2 c3 low[Em,Trex,HadLar,Fcal]=(16,0,12,6) high=(84,3,64,76)  T=16.49  eff=0.5025 +- 0.0356
+  it  2 c4 low[Em,Trex,HadLar,Fcal]=(16,0,12,6) high=(88,3,64,76)  T=16.41  eff=0.5127 +- 0.0356
+  it  2 c5 low[Em,Trex,HadLar,Fcal]=(16,0,12,6) high=(88,2,64,76)  T=16.75  eff=0.5178 +- 0.0356
+  it  2 c7 low[Em,Trex,HadLar,Fcal]=(16,0,12,6) high=(88,2,64,72)  T=16.73  eff=0.5178 +- 0.0356
+  it  3 c2 low[Em,Trex,HadLar,Fcal]=(16,0,4,6) high=(88,2,64,72)  T=14.59  eff=0.5178 +- 0.0356
+  it  3 c4 low[Em,Trex,HadLar,Fcal]=(16,0,4,6) high=(96,2,64,72)  T=14.42  eff=0.5228 +- 0.0356
+  it  3 c5 low[Em,Trex,HadLar,Fcal]=(16,0,4,6) high=(96,4,64,72)  T=13.52  eff=0.5431 +- 0.0355
+  it  3 c6 low[Em,Trex,HadLar,Fcal]=(16,0,4,6) high=(96,4,72,72)  T=13.50  eff=0.5431 +- 0.0355
+  it  3 c7 low[Em,Trex,HadLar,Fcal]=(16,0,4,6) high=(96,4,72,80)  T=13.50  eff=0.5482 +- 0.0355
+  it  4 c1 low[Em,Trex,HadLar,Fcal]=(16,1,4,6) high=(96,4,72,80)  T=13.08  eff=0.5533 +- 0.0354
+  it  4 c3 low[Em,Trex,HadLar,Fcal]=(16,1,4,2) high=(96,4,72,80)  T=13.60  eff=0.5635 +- 0.0353
+  it  4 c4 low[Em,Trex,HadLar,Fcal]=(16,1,4,2) high=(100,4,72,80)  T=13.52  eff=0.5635 +- 0.0353
+  it  4 c7 low[Em,Trex,HadLar,Fcal]=(16,1,4,2) high=(100,4,72,84)  T=13.52  eff=0.5685 +- 0.0353
+  no improvement, step -> 2
+  it  6 c4 low[Em,Trex,HadLar,Fcal]=(16,1,4,2) high=(98,4,72,84)  T=13.59  eff=0.5736 +- 0.0352
+  no improvement, step -> 1
+  it  8 c4 low[Em,Trex,HadLar,Fcal]=(16,1,4,2) high=(99,4,72,84)  T=13.54  eff=0.5736 +- 0.0352
+  evaluations: 212
+  best: low[Em,Trex,HadLar,Fcal]=(16,1,4,2) high=(99,4,72,84)
+
+  Validation (odd events): T_new fixed on train ZB = 13.54 GeV
+    rate ref (T_ref=25.0) = 0.22362   rate new = 0.22362   (target 0.20945)
+    validation ZB events above threshold: ref = 1136, new = 1136 (out of 5080), a Poisson error of
+    sqrt(n) applies to each, new/ref = 1.00
+    eff in [30,100) GeV: ref = 0.3922 +- 0.0342   new = 0.5294 +- 0.0349
+    pT at 95% efficiency: ref = 85.0  new = 95.0 GeV
+
+    pT bin (GeV)    n     eff_ref          eff_new
+      0 -  10     406   0.232 +- 0.021   0.246 +- 0.021
+     10 -  20     251   0.287 +- 0.029   0.255 +- 0.028
+     20 -  30     128   0.297 +- 0.040   0.312 +- 0.041
+     30 -  40      87   0.276 +- 0.048   0.356 +- 0.051
+     40 -  50      38   0.316 +- 0.075   0.500 +- 0.081
+     50 -  60      25   0.280 +- 0.090   0.480 +- 0.100
+     60 -  70      20   0.600 +- 0.110   0.750 +- 0.097
+     70 -  80      13   0.692 +- 0.128   0.846 +- 0.100
+     80 -  90       9   1.000 +- 0.000   0.889 +- 0.105
+     90 - 100      12   0.583 +- 0.142   1.000 +- 0.000
+    100 - 110       7   0.857 +- 0.132   1.000 +- 0.000
+    110 - 120       8   0.750 +- 0.153   0.875 +- 0.117
+    120 - 130       3   1.000 +- 0.000   1.000 +- 0.000
+    130 - 140       0   0.000 +- 0.000   0.000 +- 0.000
+    140 - 150       3   1.000 +- 0.000   1.000 +- 0.000
+    150 - 160       0   0.000 +- 0.000   0.000 +- 0.000
+    160 - 170       2   1.000 +- 0.000   1.000 +- 0.000
+    170 - 180       1   1.000 +- 0.000   1.000 +- 0.000
+    180 - 190       0   0.000 +- 0.000   0.000 +- 0.000
+    190 - 200       0   0.000 +- 0.000   0.000 +- 0.000
+  coolinit written: scan_mu138/JfexSystemSettings_scan.coolinit_Tref25 (8 keys replaced, 8 expected)
+
+=========== T_ref = 30.0 GeV ===========
+  target fraction on train ZB = 0.13386  (= 680.0 events out of 5080)
+  start  low[Em,Trex,HadLar,Fcal]=(20,0,20,22) high=(80,3,64,80)  T=29.97  eff=0.2589 +- 0.0312 (n=197)
+  it  1 c0 low[Em,Trex,HadLar,Fcal]=(12,0,20,22) high=(80,3,64,80)  T=30.73  eff=0.2944 +- 0.0325
+  it  1 c2 low[Em,Trex,HadLar,Fcal]=(12,0,12,22) high=(80,3,64,80)  T=29.77  eff=0.3096 +- 0.0329
+  it  1 c3 low[Em,Trex,HadLar,Fcal]=(12,0,12,14) high=(80,3,64,80)  T=22.65  eff=0.3401 +- 0.0338
+  it  1 c4 low[Em,Trex,HadLar,Fcal]=(12,0,12,14) high=(88,3,64,80)  T=22.30  eff=0.3604 +- 0.0342
+  it  1 c5 low[Em,Trex,HadLar,Fcal]=(12,0,12,14) high=(88,5,64,80)  T=21.57  eff=0.3706 +- 0.0344
+  it  1 c7 low[Em,Trex,HadLar,Fcal]=(12,0,12,14) high=(88,5,64,72)  T=21.57  eff=0.3756 +- 0.0345
+  it  2 c0 low[Em,Trex,HadLar,Fcal]=(4,0,12,14) high=(88,5,64,72)  T=23.32  eff=0.3807 +- 0.0346
+  it  2 c1 low[Em,Trex,HadLar,Fcal]=(4,1,12,14) high=(88,5,64,72)  T=23.03  eff=0.4010 +- 0.0349
+  it  2 c2 low[Em,Trex,HadLar,Fcal]=(4,1,8,14) high=(88,5,64,72)  T=21.60  eff=0.4010 +- 0.0349
+  it  2 c3 low[Em,Trex,HadLar,Fcal]=(4,1,8,6) high=(88,5,64,72)  T=18.97  eff=0.4315 +- 0.0353
+  it  2 c4 low[Em,Trex,HadLar,Fcal]=(4,1,8,6) high=(92,5,64,72)  T=18.86  eff=0.4315 +- 0.0353
+  it  2 c5 low[Em,Trex,HadLar,Fcal]=(4,1,8,6) high=(92,3,64,72)  T=19.59  eff=0.4467 +- 0.0354
+  it  2 c7 low[Em,Trex,HadLar,Fcal]=(4,1,8,6) high=(92,3,64,64)  T=19.53  eff=0.4467 +- 0.0354
+  no improvement, step -> 2
+  it  4 c0 low[Em,Trex,HadLar,Fcal]=(6,1,8,6) high=(92,3,64,64)  T=18.87  eff=0.4518 +- 0.0355
+  it  4 c2 low[Em,Trex,HadLar,Fcal]=(6,1,4,6) high=(92,3,64,64)  T=18.55  eff=0.4518 +- 0.0355
+  it  4 c4 low[Em,Trex,HadLar,Fcal]=(6,1,4,6) high=(94,3,64,64)  T=18.53  eff=0.4518 +- 0.0355
+  it  4 c7 low[Em,Trex,HadLar,Fcal]=(6,1,4,6) high=(94,3,64,62)  T=18.54  eff=0.4569 +- 0.0355
+  it  5 c4 low[Em,Trex,HadLar,Fcal]=(6,1,4,6) high=(98,3,64,62)  T=18.49  eff=0.4569 +- 0.0355
+  no improvement, step -> 1
+  it  7 c2 low[Em,Trex,HadLar,Fcal]=(6,1,3,6) high=(98,3,64,62)  T=18.61  eff=0.4670 +- 0.0355
+  it  7 c4 low[Em,Trex,HadLar,Fcal]=(6,1,3,6) high=(99,3,64,62)  T=18.53  eff=0.4721 +- 0.0356
+  evaluations: 196
+  best: low[Em,Trex,HadLar,Fcal]=(6,1,3,6) high=(99,3,64,62)
+
+  Validation (odd events): T_new fixed on train ZB = 18.53 GeV
+    rate ref (T_ref=30.0) = 0.14724   rate new = 0.14016   (target 0.13386)
+    validation ZB events above threshold: ref = 748, new = 712 (out of 5080), a Poisson error of
+    sqrt(n) applies to each, new/ref = 0.95
+    eff in [30,100) GeV: ref = 0.2500 +- 0.0303   new = 0.4265 +- 0.0346
+    pT at 95% efficiency: ref = 125.0  new = 85.0 GeV
+
+    pT bin (GeV)    n     eff_ref          eff_new
+      0 -  10     406   0.158 +- 0.018   0.160 +- 0.018
+     10 -  20     251   0.219 +- 0.026   0.163 +- 0.023
+     20 -  30     128   0.180 +- 0.034   0.227 +- 0.037
+     30 -  40      87   0.138 +- 0.037   0.253 +- 0.047
+     40 -  50      38   0.158 +- 0.059   0.368 +- 0.078
+     50 -  60      25   0.120 +- 0.065   0.400 +- 0.098
+     60 -  70      20   0.500 +- 0.112   0.700 +- 0.102
+     70 -  80      13   0.538 +- 0.138   0.615 +- 0.135
+     80 -  90       9   0.889 +- 0.105   1.000 +- 0.000
+     90 - 100      12   0.417 +- 0.142   0.833 +- 0.108
+    100 - 110       7   0.714 +- 0.171   1.000 +- 0.000
+    110 - 120       8   0.750 +- 0.153   0.875 +- 0.117
+    120 - 130       3   1.000 +- 0.000   1.000 +- 0.000
+    130 - 140       0   0.000 +- 0.000   0.000 +- 0.000
+    140 - 150       3   0.667 +- 0.272   1.000 +- 0.000
+    150 - 160       0   0.000 +- 0.000   0.000 +- 0.000
+    160 - 170       2   0.500 +- 0.354   1.000 +- 0.000
+    170 - 180       1   1.000 +- 0.000   1.000 +- 0.000
+    180 - 190       0   0.000 +- 0.000   0.000 +- 0.000
+    190 - 200       0   0.000 +- 0.000   0.000 +- 0.000
+  coolinit written: scan_mu138/JfexSystemSettings_scan.coolinit_Tref30 (8 keys replaced, 8 expected)

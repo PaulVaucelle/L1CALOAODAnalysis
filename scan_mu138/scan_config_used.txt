@@ -28,14 +28,14 @@ Z_MU_HI  = 146
 # ---- rate matching
 # REF: none | defaults | db  (db = thresholds of the job log). One scan per MET threshold (GeV).
 REF = db
-REF_THRESHOLDS = 40,60,80
+REF_THRESHOLDS = 12,20,25,30
 # Z pT window of the efficiency figure of merit (GeV)
 PT_LO = 30
 PT_HI = 100
 
 # ---- run
 # 0 = all events of each sample
-MAX_EVENTS = 2000
+MAX_EVENTS = 50000
 OUTDIR = scan_mu138
 
 # ---- optional, defaults in brackets

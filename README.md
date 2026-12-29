@@ -99,12 +99,16 @@ make closure_fw closure_tob fit_thresholds_hw
 ### scan/
 Rate-matched optimisation: for each candidate set of thresholds, the MET cut is chosen so that the
 ZeroBias rate equals the reference rate, and the figure of merit is the efficiency on Z->mumu in a window of
-dimuon pT. The train/validation split is by event parity, the reported rate is the one on the validation half.
+dimuon pT. The train/validation split is by event parity (two folds by default, both directions), the reported rate is the one on the validation half.
 The scan uses the validated firmware model (`ScanSetup::met`).
 - `scan_jfex`: the scan (needs ROOT), options `--zb-file`, `--z-file`, `--weights`, `--prefix`, `--ref`,
   `--ref-threshold`, `--coolinit-in`, `--coolinit-out`, `--out-csv`, `--pt-lo`, `--pt-hi`,
   `--zb-pass-branch` (PassZB, a vector<bool>), `--zb-mu-lo/--zb-mu-hi` and `--z-mu-lo/--z-mu-hi` (window on ActualMu, to
-  compare the two samples at the same pile-up), `--max-events`. It writes the best thresholds into a copy of `JfexSystemSettings.coolinit`.
+  compare the two samples at the same pile-up), `--folds` (2 by default: fit on even and validate on odd events,
+  then the reverse; the summary gives the combined gain and flags unstable solutions), `--mu-reweight 1` and `--mu-bin`
+  (give ZB and Z the same ActualMu distribution with event weights; rates, efficiencies and errors are weighted and the
+  effective statistics are printed), `--mu-diag` (table per slice of mu of the entries read, of the PassZB flag and of
+  the kept events), `--max-events`. It writes the best thresholds into a copy of `JfexSystemSettings.coolinit`.
 - `run_scan.sh`: builds and runs it. All the settings are read from a text file (`./run_scan.sh scan_config.txt`, one
   `KEY = value` per line, `#` for comments; `--dry-run` as second argument prints the command without running it).
   `scan_config.txt` is an annotated example with every key. The config used is copied to the output directory.
@@ -155,7 +159,6 @@ Written by `jFEXMet.cxx`. Branches used:
 - Run the scan with a ZeroBias sample (same pile-up as the Z sample), then at mu around 60 and 140.
 - Pile-up weights w_i: parametrisation by eta ring, then scan (fixed point: PileUpWeight 16 bits, InverseWeight).
 - Cross-check in Athena: resim with the optimised coolinit and comparison with the replica prediction.
-
 
 ## Examples 
 
