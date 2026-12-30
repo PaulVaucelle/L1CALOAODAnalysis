@@ -277,6 +277,11 @@ class TowerSet {
     m_seen.clear();
   }
 
+  // read access to the towers of an event (for the studies of the correction per tower)
+  std::size_t evBegin(std::size_t ev) const { return m_evBegin[ev]; }
+  std::size_t evEnd(std::size_t ev) const { return m_evBegin[ev + 1]; }
+  const Tower& tower(std::size_t k) const { return m_towers[k]; }
+
   std::size_t nEvents() const { return m_evBegin.size() - 1; }
   std::size_t nTowers() const { return m_towers.size(); }
   std::size_t nDuplicates() const { return m_nDuplicates; }

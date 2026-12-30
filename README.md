@@ -115,6 +115,11 @@ The scan uses the validated firmware model (`ScanSetup::met`).
 - `run_scan.sh`: builds and runs it. All the settings are read from a text file (`./run_scan.sh scan_config.txt`, one
   `KEY = value` per line, `#` for comments; `--dry-run` as second argument prints the command without running it).
   `scan_config.txt` is an annotated example with every key. The config used is copied to the output directory.
+- `eta_study` (needs ROOT; header `include/JFexEtaStudy.h`): per calorimeter group (EM, Tile, HadLar, FCAL) and |eta| bin,
+  mean raw, subtracted and corrected energy per tower on the ZeroBias sample and their slopes against ActualMu. The
+  ratio b_raw / b_sub estimates the factor on the subtraction (PileUpWeight) that would cancel the growth of the residual
+  with pile-up; b_out (after the clipping at zero) is the residual seen by the MET. Build:
+  `g++ -O2 -std=c++17 -ffp-contract=off -I../include eta_study.cxx -o eta_study $(root-config --cflags --libs)`.
 - `scan_demo`: toy-data test of the scan, no ROOT (`make check`).
 
 The scan has not been run on real data yet: it needs a ZeroBias sample at the same pile-up as the Z sample.
