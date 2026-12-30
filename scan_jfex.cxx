@@ -327,6 +327,11 @@ int main(int argc, char** argv) {
     // are optimistic: use it to compare candidates, and confirm on independent data.
     const jfexpu::Params pSet = jfexpu::toMev(start, setup);
     std::printf("\nEVALUATION ONLY (no fit): %s\n", jfexpu::countsToString(start).c_str());
+    if (!o.coolinitIn.empty()) {
+      const std::string name = o.coolinitOut + "_eval";
+      const int n = jfexpu::rewriteCoolinit(o.coolinitIn, name, start);
+      std::printf("coolinit written: %s (%d keys replaced, 8 expected; HadHec pair and everything else unchanged)\n", name.c_str(), n);
+    }
     for (const auto& thrStr : split(o.refThresholds, ',')) {
       const double tRef = std::atof(thrStr.c_str());
       std::printf("\n=========== T_ref = %.1f GeV ===========\n", tRef);
@@ -351,9 +356,12 @@ int main(int argc, char** argv) {
         const auto eNew = jfexpu::efficiencyWindow(zNew, z.ptGeV, tNew, setup.ptLo, setup.ptHi, z.weights());
         const double gain = eNew.eff - eRef.eff;
         const double err = std::sqrt(eNew.err * eNew.err + eRef.err * eRef.err);
-        std::printf("  %-10s rate ref %.5f  rate new %.5f  T_new %.2f GeV   eff ref %.4f+-%.4f  eff new %.4f+-%.4f  gain %+.4f +- %.4f\n",
-                    part == 0 ? "all" : (part == 1 ? "even half" : "odd half"), rateRef, rateNew, tNew, eRef.eff,
+        const double nAbove = rateRef * jfexpu::effectiveCount(mRef, zb.weights());
+        std::printf("  %-10s rate ref %.5f (%.0f ZB events above T_ref)  rate new %.5f  T_new %.2f GeV   eff ref %.4f+-%.4f  eff new %.4f+-%.4f  gain %+.4f +- %.4f\n",
+                    part == 0 ? "all" : (part == 1 ? "even half" : "odd half"), rateRef, nAbove, rateNew, tNew, eRef.eff,
                     eRef.err, eNew.eff, eNew.err, gain, err);
+        if (part == 0 && nAbove < 30.0)
+          std::printf("  WARNING: only %.1f ZB events above T_ref: the rate (and so T_new and the gain) is dominated by statistical fluctuations\n", nAbove);
         if (part > 0) {
           gSum += gain;
           eSq += err * err;

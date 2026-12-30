@@ -22,14 +22,14 @@ ZB_PASS_BRANCH = PassZB
 # ---- pile-up window: events kept on ActualMu (first element); hi <= lo means no cut
 # Wide window: keeps many more events than 130-146. The residual mu difference between ZB and Z is
 # handled by MU_REWEIGHT below.
-ZB_MU_LO = 130
+ZB_MU_LO = 115
 ZB_MU_HI = 165
-Z_MU_LO  = 130
+Z_MU_LO  = 115
 Z_MU_HI  = 165
 # MU_REWEIGHT = 1 gives the ZB and the Z sample the same ActualMu distribution (weights per MU_BIN slice,
 # common density = minimum of the two). Rates and efficiencies are then weighted; the log gives the effective
 # statistics. 0 = no weights (only the window above).
-MU_REWEIGHT = 0
+MU_REWEIGHT = 1
 MU_BIN = 5
 # MU_DIAG = 1            # 1 (default): table of ActualMu, of the PassZB flag and of the kept events per slice of 10
 
@@ -57,12 +57,13 @@ PT_HI = 100
 # ---- run
 # 0 = all events of each sample
 MAX_EVENTS = 0
-OUTDIR = scan_mu138_130_165
+OUTDIR = scan_mu138_115_165_std
 
 # ---- optional, defaults in brackets
 # ETA_MODE = fixed        # fixed | buggy
 # ARITH = fw              # fw | float
 START = 20,2,4,6,84,6,48,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
+#START = 20,2,29,6,80,6,55,80
 #                                 # (this one is the job log: EM 20/80, HadTrex 0/3, HadLar 20/64, FCAL 22/80). Leave it
 #                                 # commented to start from the job log.
 # MAX_ITER = 30

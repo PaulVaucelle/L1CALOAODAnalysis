@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -56,15 +57,15 @@ void compare(const std::string& name, const std::vector<double>& met, const std:
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    std::cerr << "usage: closure_fw FILE.root [--tree T] [--prefix P] --weights W [--max-events N]\n";
+    std::cerr << "usage: closure_fw FILE.root [--tree T] [--prefix P] --weights W [--max-events N] [--counts lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal]\n";
     return 1;
   }
-  std::cout<<" working..."<<std::endl;
   const std::string file = argv[1];
   std::string treeName = "MetTree";
   std::string prefix = "jTower";
   std::string weightsPath;
   long maxEvents = 2000;
+  std::string countsStr;  // thresholds of the job that produced the file, default = the job log of 2026-12-16
   for (int i = 2; i + 1 < argc; i += 2) {
     const std::string key = argv[i];
     const std::string val = argv[i + 1];
@@ -72,6 +73,7 @@ int main(int argc, char** argv) {
     else if (key == "--prefix") prefix = val;
     else if (key == "--weights") weightsPath = val;
     else if (key == "--max-events") maxEvents = std::atol(val.c_str());
+    else if (key == "--counts") countsStr = val;
     else {
       std::cerr << "unknown option " << key << "\n";
       return 1;
@@ -142,7 +144,22 @@ int main(int argc, char** argv) {
   using jfexpu::HecMode;
   using jfexpu::RegionMode;
   // thresholds of the job log, in counts (runCounts) for the firmware arithmetic and in MeV for the float one
-  const jfexpu::Params runC = jfexpu::runCounts();
+  jfexpu::Params runC = jfexpu::runCounts();
+  if (!countsStr.empty()) {
+    int v[8], n = 0;
+    std::stringstream ss(countsStr);
+    std::string item;
+    while (std::getline(ss, item, ',') && n < 8) v[n++] = std::atoi(item.c_str());
+    if (n != 8) {
+      std::cerr << "--counts needs 8 integers: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal\n";
+      return 1;
+    }
+    for (int g = 0; g < 4; ++g) {
+      runC.low[g] = v[g];
+      runC.high[g] = v[4 + g];
+    }
+    std::printf("thresholds of the job (--counts): low %d %d %d %d, high %d %d %d %d\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+  }
   const jfexpu::Params runMev = jfexpu::dbCountsToMeV(runC);
   const jfexpu::Params dbC = jfexpu::dbCounts();
   compare("no correction", ts.metGeV(nullptr, EtaMode::Fixed), ref);
@@ -172,7 +189,5 @@ int main(int argc, char** argv) {
     std::snprintf(name, sizeof(name), "   same, hemisphere signs exchanged");
     compare(name, ts.metGeVFw(&runC, EtaMode::Fixed, RegionMode::Float, none, q), ref);
   }
-  f->Close();
-  delete f;
-  return 0;// Pls save this
+  return 0;
 }

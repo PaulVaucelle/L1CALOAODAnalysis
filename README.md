@@ -91,7 +91,7 @@ Example:
 ```
 cd replica
 make closure_fw closure_tob fit_thresholds_hw
-./closure_fw   FILE.root --prefix jTower --weights simID_weights.txt --max-events 2000
+./closure_fw   FILE.root --prefix jTower --weights simID_weights.txt --max-events 2000 [--counts 20,2,4,6,84,6,48,80]   # --counts: thresholds of the job that made the file
 ./closure_tob  FILE.root --prefix jTower --weights simID_weights.txt --max-events 2000
 ./fit_thresholds_hw FILE.root --prefix jTower --weights simID_weights.txt --max-events 2000
 ```
@@ -107,7 +107,7 @@ The scan uses the validated firmware model (`ScanSetup::met`).
   compare the two samples at the same pile-up), `--folds` (2 by default: fit on even and validate on odd events,
   then the reverse; the summary gives the combined gain and flags unstable solutions), `--mu-reweight 1` and `--mu-bin`
   (give ZB and Z the same ActualMu distribution with event weights; rates, efficiencies and errors are weighted and the
-  effective statistics are printed), `--fix name=value,...` (freeze thresholds, the others are scanned), `--eval-only 1` (no fit: the
+  effective statistics are printed), `--fix name=value,...` (freeze thresholds, the others are scanned), `--eval-only 1` (writes a `..._eval` coolinit from the set and prints the number of ZB events above T_ref; no fit: the
   set given by `--start`/`--fix` is evaluated on all events and on each half with the same rate matching; optimistic if
   the set was chosen on the same events), the summary also gives the gain with T_new re-tuned on the validation ZB so that
   both rates are equal, `--mu-diag` (table per slice of mu of the entries read, of the PassZB flag and of
