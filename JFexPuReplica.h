@@ -20,6 +20,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -57,6 +58,17 @@ enum class EtaMode { Fixed, Buggy };
 // It can only be settled by a test in Athena or by the closure test.
 enum class RegionMode { Float, IntAbs };
 
+// Regions of the factor on the subtraction (PileUpWeight): group x |eta| range. alpha[i] multiplies the
+// PileUpWeight of the towers of region i in the firmware arithmetic (effective weight = round(w * 2048 * alpha)).
+//   0 EM |eta| < 1.6   1 EM 1.6-2.4   2 EM >= 2.4   3 Tile < 1.0   4 Tile >= 1.0
+//   5 HadLar (HEC) < 2.4   6 HadLar >= 2.4   7 FCAL < 3.8   8 FCAL >= 3.8
+constexpr int kNAlpha = 9;
+inline const char* alphaName(int i) {
+  static const char* n[kNAlpha] = {"EM<1.6", "EM1.6-2.4", "EM>=2.4", "Tile<1.0", "Tile>=1.0",
+                                   "HadLar<2.4", "HadLar>=2.4", "FCAL<3.8", "FCAL>=3.8"};
+  return n[i];
+}
+
 // thresholds per group (em, had_trex, had_lar, fcal) and floor puNC
 struct Params {
   int low[4];
@@ -66,6 +78,8 @@ struct Params {
   // HecMode is not None (see below). Same units as the others.
   int hecLow = 0;
   int hecHigh = 0;
+  // factor on PileUpWeight per region (see kNAlpha), 1 = the weights of the file. Firmware arithmetic only.
+  std::array<double, kNAlpha> alpha = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
 };
 
 // Which HEC towers use the HadHecOverlap thresholds instead of the HadLar ones.
@@ -169,10 +183,18 @@ struct Tower {
   int area;   // PileUpWeight   = round(w*2048)  (pu_Area = 11)
   int areaInv;  // InverseWeight = round(64/w)    (pu_AreaINV = 6), 0 if w == 0
   unsigned char region, regionIntAbs, group, half, module, counted, maskFixed, maskBuggy;
+  unsigned char alphaIdx;  // region of the factor on the subtraction, see kNAlpha
   double cosPhi, sinPhi;
   float etaF;  // tower eta as float
   float phiF;  // tower phi as float, input of the firmware cos/sin (jFEXmetAlgo m_met_angle)
 };
+
+// PileUpWeight of a tower with the factor of its region (the file weight when alpha == 1)
+inline int effArea(const Tower& t, const Params& p) {
+  const double a = p.alpha[t.alphaIdx];
+  if (a == 1.0) return t.area;
+  return static_cast<int>(std::lround(static_cast<double>(t.w) * 2048.0 * a));
+}
 
 // Options of the firmware like MET stage (jFEXmetAlgo + jFEXFormTOBs + jFexMETRoI::Ex/Ey), see metGeVFw.
 //   intTrig   : per tower factor cosInt = round(cos(phi) * 512 * hemisphere) (float arithmetic), per TOB
@@ -244,6 +266,17 @@ class TowerSet {
       case FCAL2:
       case FCAL3: t.group = G_FCAL; break;
       default: t.group = G_EM; break;  // barrel, emec
+    }
+
+    // region of the factor on the subtraction (kNAlpha)
+    {
+      const double ae = std::fabs(e);
+      switch (t.group) {
+        case G_HAD_TREX: t.alphaIdx = (ae < 1.0) ? 3 : 4; break;
+        case G_HAD_LAR: t.alphaIdx = (ae < 2.4) ? 5 : 6; break;
+        case G_FCAL: t.alphaIdx = (ae < 3.8) ? 7 : 8; break;
+        default: t.alphaIdx = (ae < 1.6) ? 0 : ((ae < 2.4) ? 1 : 2); break;
+      }
     }
 
     // phi half: 0 for [-pi/4, 3pi/4), 1 for the complement
@@ -414,7 +447,7 @@ class TowerSet {
       const Tower& t = m_towers[k];
       long long etOut = t.etMeV;
       if (p) {
-        const long long sub = ((rho[2 * t.module + t.half][regionOf(t, rmode)] * t.area) / (1LL << 11)) * t.gran;
+        const long long sub = ((rho[2 * t.module + t.half][regionOf(t, rmode)] * effArea(t, *p)) / (1LL << 11)) * t.gran;
         etOut = static_cast<long long>(t.etMeV) - sub;
         if (etOut <= 0) etOut = 0;  // noise cut (CutMetPU* = 0): values <= cut are zeroed
       }

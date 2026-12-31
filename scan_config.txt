@@ -41,15 +41,27 @@ FOLDS = 2
 # ---- freeze some thresholds / evaluate without fitting
 # FIXED = name=value,...  names: lowEm lowTrex lowHadLar lowFcal highEm highTrex highHadLar highFcal
 #   the frozen thresholds are set to the value and not scanned (the others are scanned). Robust directions found at mu 138:
- FIXED = lowFcal=6,lowTrex=2,highTrex=6
+# FIXED = lowFcal=6,lowTrex=2,highTrex=6
 # EVAL_ONLY = 1 : no fit; the set given by START (and FIXED values) is evaluated on all events and on each half, same rate matching.
 #   Example: START = 20,2,8,6,80,6,64,80 then EVAL_ONLY = 1 (order of START: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal)
-EVAL_ONLY = 0
+# EVAL_ONLY = 0
+
+# ---- factors on PileUpWeight per region (firmware arithmetic)
+# SCAN_ALPHA = 1 : also scan 9 factors alpha (1 = the weights of the file; steps of 1/32), regions in this order:
+#   aEmCentral (EM |eta|<1.6), aEmMid (1.6-2.4), aEmFwd (>=2.4), aTileCentral (Tile <1.0), aTileOuter (>=1.0),
+#   aHadLarMid (HadLar <2.4), aHadLarFwd (>=2.4), aFcalLow (FCAL <3.8), aFcalHigh (>=3.8)
+# ALPHA = 1,1,1,1,1,1,1,1,1    # starting values (floats) in the same order
+# FIXED accepts the names above too, e.g.  FIXED = lowFcal=6,lowTrex=2,highTrex=6,aTileCentral=1.0
+# The thresholds of candidate A can be frozen all together to scan the factors only:
+# START = 20,2,4,6,84,6,48,80
+FIXED = lowEm=20,lowTrex=2,lowHadLar=4,lowFcal=6,highEm=84,highTrex=6,highHadLar=48,highFcal=80
+SCAN_ALPHA = 1
+# (the factors are not written in the coolinit yet)
 
 # ---- rate matching
 # REF: none | defaults | db  (db = thresholds of the job log). One scan per MET threshold (GeV).
 REF = db
-REF_THRESHOLDS = 35,40,50,60
+REF_THRESHOLDS = 30,40,50
 # Z pT window of the efficiency figure of merit (GeV)
 PT_LO = 30
 PT_HI = 100
@@ -57,7 +69,7 @@ PT_HI = 100
 # ---- run
 # 0 = all events of each sample
 MAX_EVENTS = 0
-OUTDIR = scan_mu138_50_165_step3
+OUTDIR = scan_mu138_50_165_weight
 
 # ---- optional, defaults in brackets
 # ETA_MODE = fixed        # fixed | buggy
@@ -66,7 +78,7 @@ START = 20,2,4,6,84,6,48,80   # starting point, order: lowEm,lowTrex,lowHadLar,l
 #START = 20,2,29,6,80,6,55,80
 #                              # (this one is the job log: EM 20/80, HadTrex 0/3, HadLar 20/64, FCAL 22/80). Leave it
 #                                 # commented to start from the job log.
- MAX_ITER = 30
+# MAX_ITER = 30
 # STEP = 4
 # MAX_COUNT = 255
 # EXTRA =                 # free text added to the command line of scan_jfex

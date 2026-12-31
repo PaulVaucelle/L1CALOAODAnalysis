@@ -107,7 +107,10 @@ The scan uses the validated firmware model (`ScanSetup::met`).
   compare the two samples at the same pile-up), `--folds` (2 by default: fit on even and validate on odd events,
   then the reverse; the summary gives the combined gain and flags unstable solutions), `--mu-reweight 1` and `--mu-bin`
   (give ZB and Z the same ActualMu distribution with event weights; rates, efficiencies and errors are weighted and the
-  effective statistics are printed), `--fix name=value,...` (freeze thresholds, the others are scanned), `--eval-only 1` (writes a `..._eval` coolinit from the set and prints the number of ZB events above T_ref; no fit: the
+  effective statistics are printed), `--fix name=value,...` (freeze thresholds, the others are scanned), `--scan-alpha 1`, `--alpha a0,...,a8` (scan of 9 factors on `PileUpWeight` per group and |eta| region: EM <1.6 / 1.6-2.4 / >=2.4,
+  Tile <1.0 / >=1.0, HadLar <2.4 / >=2.4, FCAL <3.8 / >=3.8; effective weight `round(w*2048*alpha)`, firmware arithmetic only, steps of 1/32;
+  `--fix` accepts `aEmCentral`, `aEmMid`, `aEmFwd`, `aTileCentral`, `aTileOuter`, `aHadLarMid`, `aHadLarFwd`, `aFcalLow`, `aFcalHigh`; the
+  factors are not yet written in the coolinit), `--eval-only 1` (writes a `..._eval` coolinit from the set and prints the number of ZB events above T_ref; no fit: the
   set given by `--start`/`--fix` is evaluated on all events and on each half with the same rate matching; optimistic if
   the set was chosen on the same events), the summary also gives the gain with T_new re-tuned on the validation ZB so that
   both rates are equal, `--mu-diag` (table per slice of mu of the entries read, of the PassZB flag and of
@@ -120,6 +123,18 @@ The scan uses the validated firmware model (`ScanSetup::met`).
   ratio b_raw / b_sub estimates the factor on the subtraction (PileUpWeight) that would cancel the growth of the residual
   with pile-up; b_out (after the clipping at zero) is the residual seen by the MET. Build:
   `g++ -O2 -std=c++17 -ffp-contract=off -I../include eta_study.cxx -o eta_study $(root-config --cflags --libs)`.
+- `met_response` (needs ROOT): MET response and resolution versus pT(Z) on the Z sample for three algorithms (no
+  pile-up correction, reference thresholds of the job, candidate set, default A), with the ZeroBias sample used to
+  match the rates (same procedure as the scan, optional mu reweighting). The hadronic recoil projection is
+  u_par = Ex cos(phiZ) + Ey sin(phiZ), R = <u_par> / <pT>, resolution = RMS of u_perp, and the scale independent signal to
+  noise <u_par> / rms_perp, which decides the turn-on at equal rate. Prints the equal-rate thresholds T_cand / T_ref, i.e.
+  the rescaling of the menu thresholds. Needs DiMuonPhi in the tree (jFEXMet_extra_branches.patch). Build:
+  `g++ -O2 -std=c++17 -ffp-contract=off -I../include met_response.cxx -o met_response $(root-config --cflags --libs)`
+  (or `make met_response`). Example, one command line:
+  `./met_response --zb-file l1calo_hist_50k_data_HighPuZB.root --z-file l1calo_hist_50k_data_HighPeakMu.root --weights simID_weights.txt --zb-pass-branch PassZB --mu-lo 50 --mu-hi 165 --mu-reweight 1 --t-ref 30,40,50 --out-csv met_response_A.csv`.
+  MC Zmm (no ZeroBias MC): `./met_response --z-file mc_Zmm_mu140.root --weights simID_weights.txt --no-zb 1 --mu-lo 0 --mu-hi 0 --out-csv met_response_mc140.csv`
+  gives the response and resolution only (no rate matching, no mu reweighting); `--no-mu 1` if ActualMu is not in the tree.
+  The MC event weights (if any) are not applied.
 - `scan_demo`: toy-data test of the scan, no ROOT (`make check`).
 
 The scan has not been run on real data yet: it needs a ZeroBias sample at the same pile-up as the Z sample.

@@ -65,6 +65,8 @@ struct Options {
   bool muReweight = false;
   double muBin = 5.0;
   std::string fix;      // "name=value,..." coordinates frozen at a value (names as in --start)
+  bool scanAlpha = false;  // also scan the 9 factors on PileUpWeight per region (JFexPuReplica.h, kNAlpha)
+  std::string alphaStart;  // "a0,...,a8" starting factors (floats, 1 = file weights)
   bool evalOnly = false;  // evaluate the --start (and --fix) set on all events without any fit
   bool muDiag = true;  // table of ActualMu (and of the pass flag) of every sample
 };
@@ -105,6 +107,8 @@ bool parse(int argc, char** argv, Options& o) {
     else if (k == "--mu-reweight") o.muReweight = (std::atoi(v.c_str()) != 0);
     else if (k == "--mu-bin") o.muBin = std::atof(v.c_str());
     else if (k == "--fix") o.fix = v;
+    else if (k == "--scan-alpha") o.scanAlpha = (std::atoi(v.c_str()) != 0);
+    else if (k == "--alpha") o.alphaStart = v;
     else if (k == "--eval-only") o.evalOnly = (std::atoi(v.c_str()) != 0);
     else if (k == "--mu-diag") o.muDiag = (std::atoi(v.c_str()) != 0);
     else {
@@ -268,6 +272,16 @@ int main(int argc, char** argv) {
   }
 
   jfexpu::Counts start = jfexpu::countsFromParams(jfexpu::runCounts());
+  setup.alphaScan = o.scanAlpha;
+  if (!o.alphaStart.empty()) {
+    const auto av = split(o.alphaStart, ',');
+    if (static_cast<int>(av.size()) != jfexpu::kNAlpha) {
+      std::cerr << "--alpha needs " << jfexpu::kNAlpha << " values (regions: EM<1.6, EM1.6-2.4, EM>=2.4, Tile<1.0, Tile>=1.0, HadLar<2.4, HadLar>=2.4, FCAL<3.8, FCAL>=3.8)\n";
+      return 1;
+    }
+    for (int i = 0; i < jfexpu::kNAlpha; ++i)
+      start[8 + i] = static_cast<int>(std::lround(std::atof(av[i].c_str()) * jfexpu::kAlphaOne));
+  }
   if (!o.start.empty()) {
     const auto v = split(o.start, ',');
     if (v.size() != 8) {
@@ -277,26 +291,46 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 8; ++i) start[i] = std::atoi(v[i].c_str());
   }
   if (!o.fix.empty()) {
-    static const char* names[8] = {"lowEm", "lowTrex", "lowHadLar", "lowFcal", "highEm", "highTrex", "highHadLar", "highFcal"};
+    static const char* names[8 + jfexpu::kNAlpha] = {"lowEm", "lowTrex", "lowHadLar", "lowFcal", "highEm", "highTrex",
+                                                     "highHadLar", "highFcal", "aEmCentral", "aEmMid", "aEmFwd", "aTileCentral",
+                                                     "aTileOuter", "aHadLarMid", "aHadLarFwd", "aFcalLow", "aFcalHigh"};
     for (const auto& item : split(o.fix, ',')) {
       const auto kv = split(item, '=');
       int idx = -1;
       if (kv.size() == 2)
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < 8 + jfexpu::kNAlpha; ++i)
           if (kv[0] == names[i]) idx = i;
       if (idx < 0) {
-        std::cerr << "--fix: bad item '" << item << "' (expected name=value, names: lowEm lowTrex lowHadLar lowFcal highEm highTrex highHadLar highFcal)\n";
+        std::cerr << "--fix: bad item '" << item << "' (expected name=value; thresholds in counts: lowEm lowTrex lowHadLar lowFcal highEm highTrex highHadLar highFcal;\n"
+                     "       factors on PileUpWeight as floats: aEmCentral aEmMid aEmFwd aTileCentral aTileOuter aHadLarMid aHadLarFwd aFcalLow aFcalHigh)\n";
         return 1;
       }
-      start[idx] = std::atoi(kv[1].c_str());
+      if (idx < 8) {
+        start[idx] = std::atoi(kv[1].c_str());
+        std::printf("coordinate %s frozen at %d\n", names[idx], start[idx]);
+      } else {
+        start[idx] = static_cast<int>(std::lround(std::atof(kv[1].c_str()) * jfexpu::kAlphaOne));
+        std::printf("coordinate %s frozen at %.3f (%d/32)\n", names[idx], static_cast<double>(start[idx]) / jfexpu::kAlphaOne, start[idx]);
+      }
       setup.frozen[idx] = true;
-      std::printf("coordinate %s frozen at %d\n", names[idx], start[idx]);
+    }
+  }
+  {
+    bool alphaUsed = setup.alphaScan;
+    for (int i = 0; i < jfexpu::kNAlpha; ++i)
+      if (start[8 + i] != jfexpu::kAlphaOne) alphaUsed = true;
+    if (alphaUsed && !setup.fw) {
+      std::cerr << "the factors on PileUpWeight need the firmware arithmetic (--arith fw)\n";
+      return 1;
     }
   }
   if (!jfexpu::valid(start, setup)) {
     std::cerr << "invalid start point (need 0 <= low < high <= " << o.maxCount << ")\n";
     std::cerr << "  got, in the order lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal:";
     for (int i = 0; i < 8; ++i) std::cerr << " " << start[i];
+    std::cerr << "  (alpha in 1/32:";
+    for (int i = 0; i < jfexpu::kNAlpha; ++i) std::cerr << " " << start[8 + i];
+    std::cerr << ")";
     std::cerr << "\n";
     return 1;
   }
@@ -425,6 +459,11 @@ int main(int argc, char** argv) {
         char name[1024];
         std::snprintf(name, sizeof(name), "%s_Tref%.0f_fold%d", o.coolinitOut.c_str(), tRef, fold);
         const int n = jfexpu::rewriteCoolinit(o.coolinitIn, name, res.best);
+        for (int i = 0; i < jfexpu::kNAlpha; ++i)
+          if (res.best[8 + i] != jfexpu::kAlphaOne) {
+            std::printf("  NOTE: the factors on PileUpWeight are NOT written in the coolinit yet (thresholds only)\n");
+            break;
+          }
         std::printf("  coolinit written: %s (%d keys replaced, 8 expected)\n", name, n);
       }
     }

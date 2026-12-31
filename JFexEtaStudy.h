@@ -76,7 +76,7 @@ class EtaStudy {
       if (bin >= m_nBins) bin = m_nBins - 1;
       const int idx = t.group * m_nBins + bin;
       const int blk = 2 * t.module + t.half;
-      long long sub = ((rho[blk * kRegions + t.region] * t.area) / (1LL << 11)) * t.gran;
+      long long sub = ((rho[blk * kRegions + t.region] * effArea(t, p)) / (1LL << 11)) * t.gran;
       long long out = static_cast<long long>(t.etMeV) - sub;
       if (out <= 0) out = 0;
       sr[idx] += t.etMeV;
