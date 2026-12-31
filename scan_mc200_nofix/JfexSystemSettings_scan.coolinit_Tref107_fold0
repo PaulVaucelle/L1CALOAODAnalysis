@@ -1,0 +1,26 @@
+# Opening database sqlite://;schema=./l1calo_online_jFEX_test.db;dbname=CONDBR2
+# Found folder /TRIGGER/L1Calo/V1/Calibration/JfexSystemSettings
+# Dumping all attributes
+# Dumping all channels
+# Settings for JfexSystemSettings for use with loadfolder.py
+JfexSystemSettings,0x00c00000,json:blob:{{
+  "PileUpCorrectionJet": false,
+  "PileUpCorrectionMET": true,
+  "PileUpThresholdLowEm": 38,
+  "PileUpThresholdHighEm": 104,
+  "PileUpThresholdLowHadLar": 8,
+  "PileUpThresholdHighHadLar": 56,
+  "PileUpThresholdLowHadHecOverlap": 16,
+  "PileUpThresholdHighHadHecOverlap": 36,
+  "PileUpThresholdLowHadTrex": 2,
+  "PileUpThresholdHighHadTrex": 5,
+  "PileUpThresholdLowFcal": 10,
+  "PileUpThresholdHighFcal": 56,
+  "RateMeterBcidMasks": [
+    3500
+  ],
+  "RateMonEtThresholdJet": 25,
+  "RateMonEtThresholdTau": 25,
+  "RateMonEtThresholdEm": 25,
+  "RateMonEtThresholdLargeJet": 25
+}}

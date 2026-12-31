@@ -118,6 +118,11 @@ The scan uses the validated firmware model (`ScanSetup::met`).
 - `run_scan.sh`: builds and runs it. All the settings are read from a text file (`./run_scan.sh scan_config.txt`, one
   `KEY = value` per line, `#` for comments; `--dry-run` as second argument prints the command without running it).
   `scan_config.txt` is an annotated example with every key. The config used is copied to the output directory.
+- `scan_jfex --pseudo-zb-pt X` (key `PSEUDO_ZB_PT`): for MC without ZeroBias, the Z events with pT(Z) < X GeV are the pseudo ZB for the
+  rate and the others the signal for the efficiency (same file, two reads; no `--zb-file` needed). On MC use `--ref none` and
+  `--ref-threshold` = the no-correction MET at the wanted rates (mu 140: 67, 80, 91 GeV for 12 / 4.7 / 2.1 % of the pseudo ZB; mu 200: 78, 95, 107),
+  and no mu reweighting. The pseudo ZB underestimates the gain of A by about 0.02 on data (validated with `met_response`), so a new set
+  is only worth keeping if it beats A on both folds.
 - `eta_study` (needs ROOT; header `include/JFexEtaStudy.h`): per calorimeter group (EM, Tile, HadLar, FCAL) and |eta| bin,
   mean raw, subtracted and corrected energy per tower on the ZeroBias sample and their slopes against ActualMu. The
   ratio b_raw / b_sub estimates the factor on the subtraction (PileUpWeight) that would cancel the growth of the residual
@@ -135,6 +140,10 @@ The scan uses the validated firmware model (`ScanSetup::met`).
   MC Zmm (no ZeroBias MC): `./met_response --z-file mc_Zmm_mu140.root --weights simID_weights.txt --no-zb 1 --mu-lo 0 --mu-hi 0 --out-csv met_response_mc140.csv`
   gives the response and resolution only (no rate matching, no mu reweighting); `--no-mu 1` if ActualMu is not in the tree.
   The MC event weights (if any) are not applied.
+  Pseudo ZeroBias (MC has no ZB): `--pseudo-zb-pt 10 [--rate-frac 0.1192,0.0471,0.0206]` puts the three algorithms at the same
+  fraction of the Z events with pT(Z) < 10 GeV (almost only pile-up in the calorimeter) and measures the efficiency in [30,100) GeV
+  on the other events. Validate it on data first by running with the real ZB and `--pseudo-zb-pt 10`: the pseudo table gives T_ref
+  at the fractions of the real ZB (0.1192, 0.0471, 0.0206 are those of T_ref 30, 40, 50) and the gain A - ref to compare with +0.228 / +0.219 / +0.187.
 - `scan_demo`: toy-data test of the scan, no ROOT (`make check`).
 
 The scan has not been run on real data yet: it needs a ZeroBias sample at the same pile-up as the Z sample.
@@ -182,7 +191,6 @@ Written by `jFEXMet.cxx`. Branches used:
 - Run the scan with a ZeroBias sample (same pile-up as the Z sample), then at mu around 60 and 140.
 - Pile-up weights w_i: parametrisation by eta ring, then scan (fixed point: PileUpWeight 16 bits, InverseWeight).
 - Cross-check in Athena: resim with the optimised coolinit and comparison with the replica prediction.
-
 ## Examples 
 
 ____________________________

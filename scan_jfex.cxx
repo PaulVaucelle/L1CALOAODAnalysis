@@ -69,6 +69,9 @@ struct Options {
   std::string alphaStart;  // "a0,...,a8" starting factors (floats, 1 = file weights)
   bool evalOnly = false;  // evaluate the --start (and --fix) set on all events without any fit
   bool muDiag = true;  // table of ActualMu (and of the pass flag) of every sample
+  // > 0: no ZeroBias file; the events of the Z file with pT(Z) < this (GeV) are the pseudo ZeroBias used for the rate,
+  // the others are the signal sample (efficiency). The Z mu window applies to both. Use it on MC (no ZB MC).
+  double pseudoZbPt = 0.0;
 };
 
 bool parse(int argc, char** argv, Options& o) {
@@ -110,6 +113,7 @@ bool parse(int argc, char** argv, Options& o) {
     else if (k == "--scan-alpha") o.scanAlpha = (std::atoi(v.c_str()) != 0);
     else if (k == "--alpha") o.alphaStart = v;
     else if (k == "--eval-only") o.evalOnly = (std::atoi(v.c_str()) != 0);
+    else if (k == "--pseudo-zb-pt") o.pseudoZbPt = std::atof(v.c_str());
     else if (k == "--mu-diag") o.muDiag = (std::atoi(v.c_str()) != 0);
     else {
       std::cerr << "unknown option " << k << "\n";
@@ -120,8 +124,8 @@ bool parse(int argc, char** argv, Options& o) {
     std::cerr << "--folds must be 1 or 2 and --mu-bin > 0\n";
     return false;
   }
-  if (o.zbFile.empty() || o.zFile.empty() || o.weights.empty()) {
-    std::cerr << "--zb-file, --z-file and --weights are required\n";
+  if ((o.zbFile.empty() && o.pseudoZbPt <= 0.0) || o.zFile.empty() || o.weights.empty()) {
+    std::cerr << "--zb-file (not needed with --pseudo-zb-pt), --z-file and --weights are required\n";
     return false;
   }
   return true;
@@ -132,7 +136,8 @@ bool parse(int argc, char** argv, Options& o) {
 // with that flag false are skipped.
 bool load(const std::string& files, const std::string& treeName, const std::string& prefix,
           const std::string& dimuonBranch, const std::string& passBranch, long maxEvents,
-          double muLo, double muHi, bool readMu, const jfexpu::Weights& weights, jfexpu::Sample& out) {
+          double muLo, double muHi, bool readMu, double ptMin, double ptMax, const jfexpu::Weights& weights,
+          jfexpu::Sample& out) {
   TChain chain(treeName.c_str());
   for (const auto& f : split(files, ',')) chain.Add(f.c_str());
   if (chain.GetEntries() <= 0) {
@@ -159,7 +164,7 @@ bool load(const std::string& files, const std::string& treeName, const std::stri
   if (maxEvents > 0) reader.SetEntriesRange(0, maxEvents);
 
   long nRead = 0, nKept = 0;
-  long nNoTower = 0, nPassEmpty = 0, nPassFalse = 0, nNoMu = 0, nMuOut = 0, nNoZ = 0;
+  long nNoTower = 0, nPassEmpty = 0, nPassFalse = 0, nNoMu = 0, nMuOut = 0, nNoZ = 0, nPtOut = 0;
   double muMin = 1e9, muMax = -1e9;
   while (reader.Next()) {
     if (reader.GetEntryStatus() != TTreeReader::kEntryValid) {
@@ -207,6 +212,10 @@ bool load(const std::string& files, const std::string& treeName, const std::stri
         ++nNoZ;
         continue;
       }
+      if ((ptMin > 0.0 && ptGeV < ptMin) || (ptMax > 0.0 && ptGeV >= ptMax)) {  // pseudo ZeroBias / signal split
+        ++nPtOut;
+        continue;
+      }
     }
     for (std::size_t k = 0; k < etMeV.GetSize(); ++k)
       out.ts.addTower(static_cast<int>(etMeV[k]), eta[k], phi[k], src[k], simId[k], weights);
@@ -222,6 +231,8 @@ bool load(const std::string& files, const std::string& treeName, const std::stri
   std::printf("  %-40s read %ld entries, kept %ld events, %zu towers (~%.0f MB)\n", files.c_str(),
               nRead, nKept, out.ts.nTowers(),
               static_cast<double>(out.ts.nTowers()) * sizeof(jfexpu::Tower) / 1.0e6);
+  if (ptMin > 0.0 || ptMax > 0.0)
+    std::printf("    pT(Z) selection [%.1f, %s) GeV: %ld events outside\n", ptMin, ptMax > 0.0 ? std::to_string(ptMax).c_str() : "inf", nPtOut);
   std::printf("    rejected: no tower %ld, %s empty %ld, %s false %ld, no ActualMu %ld, outside mu window %ld, no Z (pT <= 0) %ld\n",
               nNoTower, passBranch.empty() ? "pass flag" : passBranch.c_str(), nPassEmpty,
               passBranch.empty() ? "pass flag" : passBranch.c_str(), nPassFalse, nNoMu, nMuOut, nNoZ);
@@ -338,8 +349,18 @@ int main(int argc, char** argv) {
   std::printf("Loading samples\n");
   jfexpu::Sample zb, z;
   const bool readMu = o.muDiag || o.muReweight;
-  if (!load(o.zbFile, o.zbTree, o.prefix, "", o.zbPassBranch, o.maxEvents, o.zbMuLo, o.zbMuHi, readMu, weights, zb)) return 1;
-  if (!load(o.zFile, o.zTree, o.prefix, o.dimuonBranch, "", o.maxEvents, o.zMuLo, o.zMuHi, readMu, weights, z)) return 1;
+  if (o.pseudoZbPt > 0.0) {
+    if (o.pseudoZbPt > o.ptLo)
+      std::printf("warning: --pseudo-zb-pt %.1f is above the efficiency window start %.1f: the two samples would not be disjoint in the window\n",
+                  o.pseudoZbPt, o.ptLo);
+    std::printf("PSEUDO ZeroBias: Z events with pT(Z) < %.1f GeV give the rate, the others the efficiency (file %s)\n", o.pseudoZbPt,
+                o.zFile.c_str());
+    if (!load(o.zFile, o.zTree, o.prefix, o.dimuonBranch, "", o.maxEvents, o.zMuLo, o.zMuHi, readMu, 0.0, o.pseudoZbPt, weights, zb)) return 1;
+    if (!load(o.zFile, o.zTree, o.prefix, o.dimuonBranch, "", o.maxEvents, o.zMuLo, o.zMuHi, readMu, o.pseudoZbPt, 0.0, weights, z)) return 1;
+  } else {
+    if (!load(o.zbFile, o.zbTree, o.prefix, "", o.zbPassBranch, o.maxEvents, o.zbMuLo, o.zbMuHi, readMu, 0.0, 0.0, weights, zb)) return 1;
+    if (!load(o.zFile, o.zTree, o.prefix, o.dimuonBranch, "", o.maxEvents, o.zMuLo, o.zMuHi, readMu, 0.0, 0.0, weights, z)) return 1;
+  }
   if (o.muReweight && !jfexpu::reweightInMu(zb, z, o.muBin)) return 1;
   if (zb.ts.nDuplicates() + z.ts.nDuplicates())
     std::printf("warning: %zu duplicated towers dropped\n", zb.ts.nDuplicates() + z.ts.nDuplicates());

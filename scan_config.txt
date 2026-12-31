@@ -44,7 +44,7 @@ FOLDS = 2
 # FIXED = lowFcal=6,lowTrex=2,highTrex=6
 # EVAL_ONLY = 1 : no fit; the set given by START (and FIXED values) is evaluated on all events and on each half, same rate matching.
 #   Example: START = 20,2,8,6,80,6,64,80 then EVAL_ONLY = 1 (order of START: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal)
-# EVAL_ONLY = 0
+ EVAL_ONLY = 1
 
 # ---- factors on PileUpWeight per region (firmware arithmetic)
 # SCAN_ALPHA = 1 : also scan 9 factors alpha (1 = the weights of the file; steps of 1/32), regions in this order:
@@ -55,7 +55,7 @@ FOLDS = 2
 # The thresholds of candidate A can be frozen all together to scan the factors only:
 # START = 20,2,4,6,84,6,48,80
 FIXED = lowEm=20,lowTrex=2,lowHadLar=4,lowFcal=6,highEm=84,highTrex=6,highHadLar=48,highFcal=80
-SCAN_ALPHA = 1
+SCAN_ALPHA = 0
 # (the factors are not written in the coolinit yet)
 
 # ---- rate matching
@@ -74,11 +74,15 @@ OUTDIR = scan_mu138_50_165_weight
 # ---- optional, defaults in brackets
 # ETA_MODE = fixed        # fixed | buggy
 # ARITH = fw              # fw | float
-START = 20,2,4,6,84,6,48,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
+START = 28,2,8,6,84,6,48,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
 #START = 20,2,29,6,80,6,55,80
 #                              # (this one is the job log: EM 20/80, HadTrex 0/3, HadLar 20/64, FCAL 22/80). Leave it
 #                                 # commented to start from the job log.
 # MAX_ITER = 30
 # STEP = 4
 # MAX_COUNT = 255
+# PSEUDO_ZB_PT = 10       # MC without ZeroBias: Z events with pT(Z) < 10 GeV give the rate (no ZB_FILES needed), the others the
+#                         # efficiency; the Z mu window applies to both. On MC use REF = none (the job thresholds are not
+#                         # representative there) and REF_THRESHOLDS = the MET of the no-correction algorithm at the wanted rates
+#                         # (mu 140: 67,80,91 for 12 / 4.7 / 2.1 % ; mu 200: 78,95,107). Keep MU_REWEIGHT = 0 (one sample).
 # EXTRA =                 # free text added to the command line of scan_jfex

@@ -21,7 +21,7 @@ if [ "${2:-}" = "--dry-run" ]; then DRY_RUN=1; fi
 declare -A C
 KNOWN=" ZB_FILES Z_FILES ZB_TREE Z_TREE WEIGHTS PREFIX DIMUON_BRANCH ZB_PASS_BRANCH REF REF_THRESHOLDS \
 COOLINIT_IN MAX_EVENTS OUTDIR ETA_MODE ARITH START MAX_ITER STEP MAX_COUNT PT_LO PT_HI \
-ZB_MU_LO ZB_MU_HI Z_MU_LO Z_MU_HI FIXED EVAL_ONLY SCAN_ALPHA ALPHA FOLDS MU_REWEIGHT MU_BIN MU_DIAG EXTRA "
+ZB_MU_LO ZB_MU_HI Z_MU_LO Z_MU_HI FIXED EVAL_ONLY SCAN_ALPHA ALPHA FOLDS MU_REWEIGHT MU_BIN MU_DIAG PSEUDO_ZB_PT EXTRA "
 
 lineno=0
 while IFS= read -r line || [ -n "$line" ]; do
@@ -58,7 +58,7 @@ COOLINIT_IN="$(get COOLINIT_IN)"
 MAX_EVENTS="$(get MAX_EVENTS 0)"
 OUTDIR="$(get OUTDIR scan_out)"
 
-[ -n "$ZB_FILES" ] || { echo "ZB_FILES is required in $CONFIG" >&2; exit 1; }
+[ -n "$ZB_FILES" ] || [ -n "$(get PSEUDO_ZB_PT)" ] || { echo "ZB_FILES is required in $CONFIG (or PSEUDO_ZB_PT)" >&2; exit 1; }
 [ -n "$Z_FILES" ] || { echo "Z_FILES is required in $CONFIG" >&2; exit 1; }
 
 # optional keys -> options of scan_jfex, only when set
@@ -88,6 +88,10 @@ add FOLDS --folds
 add MU_REWEIGHT --mu-reweight
 add MU_BIN --mu-bin
 add MU_DIAG --mu-diag
+add PSEUDO_ZB_PT --pseudo-zb-pt
+
+ZB_OPT=()
+[ -n "$ZB_FILES" ] && ZB_OPT=(--zb-file "$ZB_FILES")
 
 COOL_OPT=()
 if [ -n "$COOLINIT_IN" ]; then
@@ -102,12 +106,12 @@ fi
 read -r -a EXTRA_WORDS <<< "$(get EXTRA)"
 
 CMD=("$HERE/scan_jfex"
-  --zb-file "$ZB_FILES" --z-file "$Z_FILES"
+  --z-file "$Z_FILES"
   --weights "$WEIGHTS" --prefix "$PREFIX"
   --ref "$REF" --ref-threshold "$REF_THRESHOLDS"
   --max-events "$MAX_EVENTS"
   --out-csv "$OUTDIR/turnon"
-  "${OPTS[@]}" "${COOL_OPT[@]}" "${EXTRA_WORDS[@]}")
+  "${ZB_OPT[@]}" "${OPTS[@]}" "${COOL_OPT[@]}" "${EXTRA_WORDS[@]}")
 
 if [ "$DRY_RUN" = 1 ]; then
   printf '%q ' "${CMD[@]}"; echo

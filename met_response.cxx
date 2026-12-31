@@ -71,6 +71,8 @@ struct Options {
   bool muReweight = true;
   bool noZb = false;  // no ZeroBias sample (e.g. MC): response only, no rate matching, no mu reweighting
   bool useMu = true;  // false: ActualMu is not read (no mu window, no reweighting)
+  double pseudoPt = 0.0;  // > 0: Z events with pT(Z) < this (GeV) serve as pseudo ZeroBias for the rate matching
+  std::string rateFrac = "0.1192,0.0471,0.0206";  // target fractions of the pseudo ZB (the data values at T_ref 30, 40, 50)
   long maxEvents = 0;
 };
 
@@ -120,6 +122,8 @@ int main(int argc, char** argv) {
     else if (k == "--mu-hi") o.muHi = std::atof(v.c_str());
     else if (k == "--mu-bin") o.muBin = std::atof(v.c_str());
     else if (k == "--mu-reweight") o.muReweight = (std::atoi(v.c_str()) != 0);
+    else if (k == "--pseudo-zb-pt") o.pseudoPt = std::atof(v.c_str());
+    else if (k == "--rate-frac") o.rateFrac = v;
     else if (k == "--no-zb") o.noZb = (std::atoi(v.c_str()) != 0);
     else if (k == "--no-mu") o.useMu = (std::atoi(v.c_str()) == 0);
     else if (k == "--max-events") o.maxEvents = std::atol(v.c_str());
@@ -133,6 +137,7 @@ int main(int argc, char** argv) {
     std::cerr << "usage: met_response --zb-file F --z-file F --weights W [--zb-pass-branch PassZB] [--mu-lo 50 --mu-hi 165]\n"
                  "       [--mu-reweight 1 --mu-bin 5] [--counts 8 values (candidate)] [--ref-counts 8 values] [--t-ref 30,40,50]\n"
                  "       [--max-events N] [--out-csv f.csv]\n"
+                 "       pseudo ZeroBias (Z events with pT(Z) < X GeV, X <= 30): --pseudo-zb-pt 10 [--rate-frac f1,f2,...]\n"
                  "       MC without ZeroBias: --no-zb 1 (response only, --zb-file not needed); --no-mu 1 if ActualMu is absent;\n"
                  "       the mu window is ignored when --mu-hi <= --mu-lo\n";
     return 1;
@@ -362,9 +367,47 @@ int main(int argc, char** argv) {
               rWin[2], rWin[1] > 0 ? rWin[2] / rWin[1] : 0.0, snrWin[1], snrWin[2], snrWin[1] > 0 ? snrWin[2] / snrWin[1] : 0.0);
 
   // equal rate thresholds and efficiencies (cross-check with scan_jfex, same events but no fold split)
+  // pseudo ZeroBias: Z events with a small pT(Z) carry almost only pile-up in the calorimeter. The three algorithms are
+  // each put at the same fraction of this sample (rate matching), then the efficiency in [30,100) GeV is measured on the
+  // other events (disjoint as long as the pseudo ZB cut is <= 30 GeV). Validate it on data first (real ZB table below).
+  if (o.pseudoPt > 0.0) {
+    if (o.pseudoPt > 30.0) std::printf("\nWARNING: --pseudo-zb-pt %.1f overlaps the efficiency window [30,100)\n", o.pseudoPt);
+    std::vector<double> pz[kNAlgo], pw;
+    for (std::size_t i = 0; i < nz; ++i) {
+      if (zev[i].pt >= o.pseudoPt) continue;
+      for (int a = 0; a < kNAlgo; ++a) pz[a].push_back(metz[a][i]);
+      pw.push_back(ewZ ? (*ewZ)[i] : 1.0);
+    }
+    std::printf("\nPseudo ZeroBias: %zu Z events with pT(Z) < %.1f GeV (weights: %s)\n", pz[0].size(), o.pseudoPt,
+                ewZ ? "mu reweighting" : "none");
+    std::printf("  fraction  n above(ref)   T_ref    T_none   T_cand  T_cand/T_ref   eff[30,100): ref    none    cand    gain(cand-ref)  gain(cand-none)\n");
+    for (const auto& fs : splitStr(o.rateFrac, ',')) {
+      const double f = std::atof(fs.c_str());
+      double thr[kNAlgo];
+      jfexpu::Eff e[kNAlgo];
+      bool ok = true;
+      for (int a = 0; a < kNAlgo; ++a) {
+        thr[a] = jfexpu::thresholdForFraction(pz[a], f, &pw);
+        if (thr[a] < 0.0) ok = false;
+        e[a] = jfexpu::efficiencyWindow(metz[a], zs.ptGeV, thr[a], 30.0, 100.0, ewZ);
+      }
+      if (!ok) {
+        std::printf("  %.4f   threshold not found (too few pseudo ZB events)\n", f);
+        continue;
+      }
+      double nAbove = 0.0;
+      for (std::size_t k = 0; k < pz[1].size(); ++k)
+        if (pz[1][k] > thr[1]) nAbove += 1.0;
+      std::printf("  %.4f   %8.0f     %6.2f   %6.2f   %6.2f   %6.3f                      %.3f  %.3f  %.3f   %+.3f +- %.3f  %+.3f\n", f, nAbove,
+                  thr[1], thr[0], thr[2], thr[1] > 0 ? thr[2] / thr[1] : 0.0, e[1].eff, e[0].eff, e[2].eff, e[2].eff - e[1].eff,
+                  std::sqrt(e[1].err * e[1].err + e[2].err * e[2].err), e[2].eff - e[0].eff);
+    }
+    std::printf("  Caveat: the pseudo ZB keeps a small genuine recoil and the dimuon selection; compare with the real ZB table on data.\n");
+  }
+
   if (o.noZb) {
     if (csv) std::fclose(csv);
-    std::printf("\nno ZeroBias sample (--no-zb 1): no rate matching, response and resolution only.\n");
+    if (o.pseudoPt <= 0.0) std::printf("\nno ZeroBias sample (--no-zb 1): no rate matching, response and resolution only.\n");
     return 0;
   }
   std::printf("\nEqual ZB rate (weighted fraction above threshold of the reference = fraction above T_new)\n");
