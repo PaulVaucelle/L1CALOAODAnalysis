@@ -169,7 +169,7 @@ void save(TCanvas* c, const std::string& base) {
 
 // graph versus pT(Z) of one quantity of the response table, one graph per algorithm, in a legend-ready TMultiGraph
 void drawVsPt(const std::vector<RespRow>& rows, double RespRow::*member, const char* yTitle, const std::string& base,
-              const char* sampleLabel, double xMax, double yMin, double yMax, double minN) {
+              const char* sampleLabel, double xMax, double yMin, double yMax, double minN, bool legTop = false) {
   const char* algos[] = {"none", "ref", "cand"};
   TCanvas* c = new TCanvas(("c_" + base).c_str(), "", 800, 600);
   TH1F* frame = new TH1F(("frame_" + base).c_str(), "", 10, 0., xMax);
@@ -178,7 +178,8 @@ void drawVsPt(const std::vector<RespRow>& rows, double RespRow::*member, const c
   frame->SetMinimum(yMin);
   frame->SetMaximum(yMax);
   frame->Draw("AXIS");
-  TLegend* leg = new TLegend(0.58, 0.20, 0.90, 0.36);
+  // legend: bottom right, or under the labels on the left for curves that rise to the right (S/B)
+  TLegend* leg = legTop ? new TLegend(0.20, 0.58, 0.52, 0.74) : new TLegend(0.58, 0.20, 0.90, 0.36);
   leg->SetBorderSize(0);
   leg->SetFillStyle(0);
   leg->SetTextSize(0.035);
@@ -217,11 +218,10 @@ void plot_note_figures(const char* respCsv, const char* turnonCsv, const char* s
   // ---------------------------------------------------------------- response, S/B, noise versus pT(Z)
   const auto resp = readResp(respCsv);
   if (!resp.empty()) {
-    drawVsPt(resp, &RespRow::R, "Response #LT u_{#parallel} #GT / #LT p_{T}(Z) #GT", std::string(outdir) + "/response_vs_pt", sampleLabel, xMax,
+    drawVsPt(resp, &RespRow::R, "Response #LT u_{#parallel}#GT / #LT p_{T}(Z)#GT", std::string(outdir) + "/response_vs_pt", sampleLabel, xMax,
              0.0, 1.0, 20);
-    drawVsPt(resp, &RespRow::snr, "#LT u_{#parallel} #GT / RMS(u_{#perp})", std::string(outdir) + "/snr_vs_pt", sampleLabel, xMax, 0.0, 6.0,
-             20);
-    drawVsPt(resp, &RespRow::rmsPerp, "RMS(u_{#perp}) [GeV]", std::string(outdir) + "/noise_vs_pt", sampleLabel, xMax, 0.0, 50.0, 20);
+    drawVsPt(resp, &RespRow::snr, "Signal / noise", std::string(outdir) + "/snr_vs_pt", sampleLabel, xMax, 0.0, 6.0, 20, true);
+    drawVsPt(resp, &RespRow::rmsPerp, "Noise, RMS of u_{#perp} [GeV]", std::string(outdir) + "/noise_vs_pt", sampleLabel, xMax, 0.0, 50.0, 20);
   }
 
   // ---------------------------------------------------------------- turn-on at equal rate
@@ -246,9 +246,9 @@ void plot_note_figures(const char* respCsv, const char* turnonCsv, const char* s
     frame->GetXaxis()->SetTitle("p_{T}(Z) [GeV]");
     frame->GetYaxis()->SetTitle("Efficiency");
     frame->SetMinimum(0.0);
-    frame->SetMaximum(1.35);
+    frame->SetMaximum(1.6);
     frame->Draw("AXIS");
-    TLegend* leg = new TLegend(0.20, 0.62, 0.62, 0.77);
+    TLegend* leg = new TLegend(0.48, 0.655, 0.95, 0.78);
     leg->SetBorderSize(0);
     leg->SetFillStyle(0);
     leg->SetTextSize(0.035);
@@ -323,7 +323,7 @@ void plot_noise_vs_mu(const char* respCsvs, const char* labels = "", const char*
   }
   TH1F* frame = new TH1F("frame_noise_mu", "", 10, muMin - 20., muMax + 20.);
   frame->GetXaxis()->SetTitle("#LT#mu#GT of the sample");
-  frame->GetYaxis()->SetTitle("RMS(u_{#perp}), p_{T}(Z) #in [30,100) GeV [GeV]");
+  frame->GetYaxis()->SetTitle("Noise, RMS of u_{#perp} [GeV]");
   frame->SetMinimum(0.0);
   frame->SetMaximum(60.0);
   frame->Draw("AXIS");
