@@ -144,6 +144,12 @@ The scan uses the validated firmware model (`ScanSetup::met`).
   fraction of the Z events with pT(Z) < 10 GeV (almost only pile-up in the calorimeter) and measures the efficiency in [30,100) GeV
   on the other events. Validate it on data first by running with the real ZB and `--pseudo-zb-pt 10`: the pseudo table gives T_ref
   at the fractions of the real ZB (0.1192, 0.0471, 0.0206 are those of T_ref 30, 40, 50) and the gain A - ref to compare with +0.228 / +0.219 / +0.187.
+  Figures of the note: `--out-turnon f.csv` writes the turn-on curves at equal rate (mode zb with the real ZB, mode pseudo with
+  the pseudo ZB; algo none, ref, cand; pT(Z) bins of 10 GeV with binomial errors), and the `--out-csv` table now also has the
+  [30,100) window line and the mean mu (column meanMu). `macros/plot_note_figures.C` draws from these two files the turn-ons at
+  equal rate, the response, S/B and noise versus pT(Z) (`plot_note_figures`), and the noise versus mu of several samples
+  (`plot_noise_vs_mu`); see its header for the commands. In mode pseudo, the pT(Z) bins below the pseudo ZB cut are the events that
+  define the rate and must be ignored. The macro was only reviewed by reading, ROOT is not available where it was written.
 - `scan_demo`: toy-data test of the scan, no ROOT (`make check`).
 
 The scan has not been run on real data yet: it needs a ZeroBias sample at the same pile-up as the Z sample.
@@ -191,6 +197,7 @@ Written by `jFEXMet.cxx`. Branches used:
 - Run the scan with a ZeroBias sample (same pile-up as the Z sample), then at mu around 60 and 140.
 - Pile-up weights w_i: parametrisation by eta ring, then scan (fixed point: PileUpWeight 16 bits, InverseWeight).
 - Cross-check in Athena: resim with the optimised coolinit and comparison with the replica prediction.
+
 ## Examples 
 
 ____________________________

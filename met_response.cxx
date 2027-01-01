@@ -63,7 +63,7 @@ const char* algoName(int a) {
 }
 
 struct Options {
-  std::string zbFile, zFile, tree = "MetTree", prefix = "jTower", weights, zbPass, outCsv;
+  std::string zbFile, zFile, tree = "MetTree", prefix = "jTower", weights, zbPass, outCsv, outTurnon;
   std::string cand = "20,2,4,6,84,6,48,80";  // candidate A
   std::string ref = "20,0,20,22,80,3,64,80";  // thresholds of the job (counts)
   std::string tRef = "30,40,50";
@@ -128,6 +128,7 @@ int main(int argc, char** argv) {
     else if (k == "--no-mu") o.useMu = (std::atoi(v.c_str()) == 0);
     else if (k == "--max-events") o.maxEvents = std::atol(v.c_str());
     else if (k == "--out-csv") o.outCsv = v;
+    else if (k == "--out-turnon") o.outTurnon = v;
     else {
       std::cerr << "unknown option " << k << "\n";
       return 1;
@@ -136,7 +137,7 @@ int main(int argc, char** argv) {
   if ((o.zbFile.empty() && !o.noZb) || o.zFile.empty() || o.weights.empty()) {
     std::cerr << "usage: met_response --zb-file F --z-file F --weights W [--zb-pass-branch PassZB] [--mu-lo 50 --mu-hi 165]\n"
                  "       [--mu-reweight 1 --mu-bin 5] [--counts 8 values (candidate)] [--ref-counts 8 values] [--t-ref 30,40,50]\n"
-                 "       [--max-events N] [--out-csv f.csv]\n"
+                 "       [--max-events N] [--out-csv f.csv] [--out-turnon f.csv]\n"
                  "       pseudo ZeroBias (Z events with pT(Z) < X GeV, X <= 30): --pseudo-zb-pt 10 [--rate-frac f1,f2,...]\n"
                  "       MC without ZeroBias: --no-zb 1 (response only, --zb-file not needed); --no-mu 1 if ActualMu is absent;\n"
                  "       the mu window is ignored when --mu-hi <= --mu-lo\n";
@@ -299,7 +300,19 @@ int main(int argc, char** argv) {
               pCand.low[0], pCand.low[1], pCand.low[2], pCand.low[3], pCand.high[0], pCand.high[1], pCand.high[2], pCand.high[3],
               pRef.low[0], pRef.low[1], pRef.low[2], pRef.low[3], pRef.high[0], pRef.high[1], pRef.high[2], pRef.high[3]);
   std::FILE* csv = o.outCsv.empty() ? nullptr : std::fopen(o.outCsv.c_str(), "w");
-  if (csv) std::fprintf(csv, "algo,ptLo,ptHi,n,neff,meanPt,R,rmsPar,rmsPerp,snr,meanMet\n");
+  if (csv) std::fprintf(csv, "algo,ptLo,ptHi,n,neff,meanPt,R,rmsPar,rmsPerp,snr,meanMet,meanMu\n");
+  // turn-on curves at equal rate: one row per (mode, algo, T_ref, pT bin), mode = zb (real ZeroBias) or pseudo
+  std::FILE* tcsv = o.outTurnon.empty() ? nullptr : std::fopen(o.outTurnon.c_str(), "w");
+  if (tcsv) std::fprintf(tcsv, "mode,algo,tRef,frac,thr,ptLo,ptHi,n,neff,eff,err\n");
+  auto writeTurnon = [&](const char* mode, int a, double tr, double frac, double thr) {
+    if (!tcsv) return;
+    const auto tb = jfexpu::turnOn(metz[a], zs.ptGeV, thr, 10.0, 200.0, ewZ);
+    for (const auto& b : tb) {
+      if (b.e.n == 0) continue;
+      std::fprintf(tcsv, "%s,%s,%.1f,%.5f,%.3f,%.0f,%.0f,%zu,%.1f,%.5f,%.5f\n", mode, algoName(a), tr, frac, thr, b.lo, b.hi, b.e.n,
+                   b.e.neff, b.e.eff, b.e.err);
+    }
+  };
 
   // response table by pT(Z) bin (does not depend on T_ref)
   std::printf("\nResponse and resolution versus pT(Z) (weights: %s)\n", ewZ ? "mu reweighting" : "none");
@@ -317,7 +330,7 @@ int main(int argc, char** argv) {
       hi = 100.0;
     }
     for (int a = 0; a < kNAlgo; ++a) {
-      double sw = 0.0, sw2 = 0.0, spt = 0.0, sup = 0.0, sumet = 0.0;
+      double sw = 0.0, sw2 = 0.0, spt = 0.0, sup = 0.0, sumet = 0.0, smu = 0.0;
       long n = 0;
       for (std::size_t i = 0; i < nz; ++i) {
         if (zev[i].pt < lo || zev[i].pt >= hi) continue;
@@ -328,6 +341,7 @@ int main(int argc, char** argv) {
         spt += w * zev[i].pt;
         sup += w * upar[a][i];
         sumet += w * metz[a][i];
+        smu += w * zev[i].mu;
         ++n;
       }
       if (sw <= 0.0 || n < 2) continue;
@@ -358,9 +372,9 @@ int main(int argc, char** argv) {
       }
       std::printf("  %4.0f - %4.0f  %6ld  | %-5s %6.3f  %7.2f   %8.2f      %7.2f%s\n", lo, hi, n, algoName(a), R, rmsPerp, snr,
                   sumet / sw, (b == nb) ? "   [window 30-100]" : "");
-      if (csv && b < nb)
-        std::fprintf(csv, "%s,%.0f,%.0f,%ld,%.1f,%.2f,%.4f,%.3f,%.3f,%.3f,%.3f\n", algoName(a), lo, hi, n, neff, meanPt, R, rmsPar,
-                     rmsPerp, snr, sumet / sw);
+      if (csv)  // the last line (b == nb) is the [30,100) window of the figure of merit
+        std::fprintf(csv, "%s,%.0f,%.0f,%ld,%.1f,%.2f,%.4f,%.3f,%.3f,%.3f,%.3f,%.2f\n", algoName(a), lo, hi, n, neff, meanPt, R, rmsPar,
+                     rmsPerp, snr, sumet / sw, smu / sw);
     }
   }
   std::printf("\nWindow 30-100 GeV: R ref %.3f cand %.3f (cand/ref %.3f); R*pT/rms_perp ref %.2f cand %.2f (cand/ref %.3f)\n", rWin[1],
@@ -391,6 +405,8 @@ int main(int argc, char** argv) {
         if (thr[a] < 0.0) ok = false;
         e[a] = jfexpu::efficiencyWindow(metz[a], zs.ptGeV, thr[a], 30.0, 100.0, ewZ);
       }
+      if (ok)
+        for (int a = 0; a < kNAlgo; ++a) writeTurnon("pseudo", a, 0.0, f, thr[a]);
       if (!ok) {
         std::printf("  %.4f   threshold not found (too few pseudo ZB events)\n", f);
         continue;
@@ -407,6 +423,7 @@ int main(int argc, char** argv) {
 
   if (o.noZb) {
     if (csv) std::fclose(csv);
+    if (tcsv) std::fclose(tcsv);
     if (o.pseudoPt <= 0.0) std::printf("\nno ZeroBias sample (--no-zb 1): no rate matching, response and resolution only.\n");
     return 0;
   }
@@ -419,11 +436,15 @@ int main(int argc, char** argv) {
     const auto eRef = jfexpu::efficiencyWindow(metz[1], zs.ptGeV, T, 30.0, 100.0, ewZ);
     const auto eNone = jfexpu::efficiencyWindow(metz[0], zs.ptGeV, tNone, 30.0, 100.0, ewZ);
     const auto eCand = jfexpu::efficiencyWindow(metz[2], zs.ptGeV, tCand, 30.0, 100.0, ewZ);
+    writeTurnon("zb", 0, T, frac, tNone);
+    writeTurnon("zb", 1, T, frac, T);
+    writeTurnon("zb", 2, T, frac, tCand);
     std::printf("  %5.1f  %.5f  %6.2f   %6.2f   %6.3f                      %.3f  %.3f  %.3f   %+.3f\n", T, frac, tNone, tCand,
                 T > 0 ? tCand / T : 0.0, eRef.eff, eNone.eff, eCand.eff, eCand.eff - eRef.eff);
   }
   std::printf("\nReading: if R*pT/rms_perp of cand >= ref, the lower MET scale at equal rate is a change of scale (hence of\n"
               "the menu threshold) and not a loss of information; the menu threshold must then be rescaled by about T_cand/T_ref.\n");
   if (csv) std::fclose(csv);
+  if (tcsv) std::fclose(tcsv);
   return 0;
 }

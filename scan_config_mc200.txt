@@ -43,7 +43,7 @@ FOLDS = 2
 # FIXED = name=value,...  names: lowEm lowTrex lowHadLar lowFcal highEm highTrex highHadLar highFcal
 #   the frozen thresholds are set to the value and not scanned (the others are scanned). Robust directions found at mu 138:
 # FIXED = lowFcal=6,lowTrex=2,highTrex=6
-# EVAL_ONLY = 1 : no fit; the set given by START (and FIXED values) is evaluated on all events and on each half, same rate matching.
+ EVAL_ONLY = 1 : no fit; the set given by START (and FIXED values) is evaluated on all events and on each half, same rate matching.
 #   Example: START = 20,2,8,6,80,6,64,80 then EVAL_ONLY = 1 (order of START: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal)
 # EVAL_ONLY = 0
 
@@ -70,12 +70,12 @@ PT_HI = 100
 # ---- run
 # 0 = all events of each sample
 MAX_EVENTS = 0
-OUTDIR = scan_mc200_nofix
+OUTDIR = eval_A2_mc200
 
 # ---- optional, defaults in brackets
 # ETA_MODE = fixed        # fixed | buggy
 # ARITH = fw              # fw | float
-START = 20,2,4,6,84,6,48,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
+START = 28,2,8,6,84,6,48,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
 #START = 20,2,29,6,80,6,55,80
 #                              # (this one is the job log: EM 20/80, HadTrex 0/3, HadLar 20/64, FCAL 22/80). Leave it
 #                                 # commented to start from the job log.
