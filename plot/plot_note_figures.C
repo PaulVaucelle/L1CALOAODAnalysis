@@ -221,7 +221,7 @@ void plot_note_figures(const char* respCsv, const char* turnonCsv, const char* s
     drawVsPt(resp, &RespRow::R, "Response #LT u_{#parallel}#GT / #LT p_{T}(Z)#GT", std::string(outdir) + "/response_vs_pt", sampleLabel, xMax,
              0.0, 1.0, 20);
     drawVsPt(resp, &RespRow::snr, "Signal / noise", std::string(outdir) + "/snr_vs_pt", sampleLabel, xMax, 0.0, 6.0, 20, true);
-    drawVsPt(resp, &RespRow::rmsPerp, "Noise, RMS of u_{#perp} [GeV]", std::string(outdir) + "/noise_vs_pt", sampleLabel, xMax, 0.0, 50.0, 20);
+    drawVsPt(resp, &RespRow::rmsPerp, "Noise [GeV]", std::string(outdir) + "/noise_vs_pt", sampleLabel, xMax, 0.0, 50.0, 20);
   }
 
   // ---------------------------------------------------------------- turn-on at equal rate
@@ -246,9 +246,9 @@ void plot_note_figures(const char* respCsv, const char* turnonCsv, const char* s
     frame->GetXaxis()->SetTitle("p_{T}(Z) [GeV]");
     frame->GetYaxis()->SetTitle("Efficiency");
     frame->SetMinimum(0.0);
-    frame->SetMaximum(1.6);
+    frame->SetMaximum(1.7);
     frame->Draw("AXIS");
-    TLegend* leg = new TLegend(0.48, 0.655, 0.95, 0.78);
+    TLegend* leg = new TLegend(0.40, 0.655, 0.94, 0.78);
     leg->SetBorderSize(0);
     leg->SetFillStyle(0);
     leg->SetTextSize(0.035);
@@ -275,7 +275,7 @@ void plot_note_figures(const char* respCsv, const char* turnonCsv, const char* s
       g->SetMarkerSize(1.1);
       g->Draw("PE SAME");
       char entry[160];
-      std::snprintf(entry, sizeof(entry), "%s (E_{T}^{miss} > %.1f GeV)", algoLabel(a), thr);
+      std::snprintf(entry, sizeof(entry), "%s (MET > %.1f GeV)", algoLabel(a), thr);
       leg->AddEntry(g, entry, "lp");
     }
     leg->Draw();
@@ -323,7 +323,7 @@ void plot_noise_vs_mu(const char* respCsvs, const char* labels = "", const char*
   }
   TH1F* frame = new TH1F("frame_noise_mu", "", 10, muMin - 20., muMax + 20.);
   frame->GetXaxis()->SetTitle("#LT#mu#GT of the sample");
-  frame->GetYaxis()->SetTitle("Noise, RMS of u_{#perp} [GeV]");
+  frame->GetYaxis()->SetTitle("Noise [GeV]");
   frame->SetMinimum(0.0);
   frame->SetMaximum(60.0);
   frame->Draw("AXIS");
