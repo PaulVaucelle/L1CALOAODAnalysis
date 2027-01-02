@@ -1,0 +1,41 @@
+Loading samples
+PSEUDO ZeroBias: Z events with pT(Z) < 10.0 GeV give the rate, the others the efficiency (file /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu140.root)
+  /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu140.root read 20701 entries, kept 7713 events, 44887382 towers (~2873 MB)
+    pT(Z) selection [0.0, 10.000000) GeV: 12198 events outside
+    rejected: no tower 0, pass flag empty 0, pass flag false 0, no ActualMu 0, outside mu window 0, no Z (pT <= 0) 790
+    ActualMu table (slices of 10): entries with ActualMu | no flag | kept (all cuts)
+      mu 130-140     9806     9806 (100.0 %)     3647
+      mu 140-150     9872     9872 (100.0 %)     3676
+      mu 150-160     1023     1023 (100.0 %)      390
+  /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_mc_mu140.root read 20701 entries, kept 12198 events, 70996920 towers (~4544 MB)
+    pT(Z) selection [10.0, inf) GeV: 7713 events outside
+    rejected: no tower 0, pass flag empty 0, pass flag false 0, no ActualMu 0, outside mu window 0, no Z (pT <= 0) 790
+    ActualMu table (slices of 10): entries with ActualMu | no flag | kept (all cuts)
+      mu 130-140     9806     9806 (100.0 %)     5799
+      mu 140-150     9872     9872 (100.0 %)     5805
+      mu 150-160     1023     1023 (100.0 %)      594
+
+Reference algorithm: none
+Start point of the scan: low[Em,Trex,HadLar,Fcal]=(28,2,8,6) high=(84,6,48,80)
+Counts to MeV: LAr 25 MeV/count, Tile 500 MeV/count
+
+EVALUATION ONLY (no fit): low[Em,Trex,HadLar,Fcal]=(28,2,8,6) high=(84,6,48,80)
+coolinit written: eval_A2_mc140/JfexSystemSettings_scan.coolinit_eval (8 keys replaced, 8 expected; HadHec pair and everything else unchanged)
+
+=========== T_ref = 67.0 GeV ===========
+  all        rate ref 0.11656 (899 ZB events above T_ref)  rate new 0.11656  T_new 17.71 GeV   eff ref 0.1908+-0.0062  eff new 0.3707+-0.0076  gain +0.1798 +- 0.0098
+  even half  rate ref 0.11537 (445 ZB events above T_ref)  rate new 0.11537  T_new 17.81 GeV   eff ref 0.1848+-0.0087  eff new 0.3621+-0.0108  gain +0.1773 +- 0.0139
+  odd half   rate ref 0.11774 (454 ZB events above T_ref)  rate new 0.11774  T_new 17.66 GeV   eff ref 0.1967+-0.0088  eff new 0.3801+-0.0108  gain +0.1833 +- 0.0140
+  mean of the two halves = +0.1803 +- 0.0098
+
+=========== T_ref = 80.0 GeV ===========
+  all        rate ref 0.04849 (374 ZB events above T_ref)  rate new 0.04849  T_new 22.23 GeV   eff ref 0.0958+-0.0047  eff new 0.2429+-0.0068  gain +0.1471 +- 0.0082
+  even half  rate ref 0.04848 (187 ZB events above T_ref)  rate new 0.04848  T_new 22.61 GeV   eff ref 0.0894+-0.0064  eff new 0.2237+-0.0094  gain +0.1343 +- 0.0114
+  odd half   rate ref 0.04850 (187 ZB events above T_ref)  rate new 0.04850  T_new 21.80 GeV   eff ref 0.1021+-0.0067  eff new 0.2626+-0.0098  gain +0.1606 +- 0.0119
+  mean of the two halves = +0.1474 +- 0.0082
+
+=========== T_ref = 91.0 GeV ===========
+  all        rate ref 0.02061 (159 ZB events above T_ref)  rate new 0.02061  T_new 26.85 GeV   eff ref 0.0508+-0.0035  eff new 0.1561+-0.0057  gain +0.1053 +- 0.0067
+  even half  rate ref 0.01893 (73 ZB events above T_ref)  rate new 0.01893  T_new 27.30 GeV   eff ref 0.0444+-0.0046  eff new 0.1455+-0.0079  gain +0.1010 +- 0.0092
+  odd half   rate ref 0.02230 (86 ZB events above T_ref)  rate new 0.02230  T_new 26.19 GeV   eff ref 0.0570+-0.0052  eff new 0.1710+-0.0084  gain +0.1140 +- 0.0098
+  mean of the two halves = +0.1075 +- 0.0067

@@ -1,0 +1,76 @@
+Loading samples
+  /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root read 40765 entries, kept 12596 events, 96737280 towers (~5417 MB)
+    rejected: no tower 0, PassZB empty 0, PassZB false 13739, no ActualMu 0, outside mu window 14430, no Z (pT <= 0) 0
+    ActualMu table (slices of 10): entries with ActualMu | flag PassZB true and towers present | kept (all cuts)
+      mu   0- 10    14819     1080 (  7.3 %)        0
+      mu  30- 40       18       18 (100.0 %)        0
+      mu  40- 50      664      664 (100.0 %)        0
+      mu  50- 60     1859     1859 (100.0 %)        0
+      mu  60- 70     2487     2487 (100.0 %)        0
+      mu  70- 80     1546     1546 (100.0 %)        0
+      mu  80- 90     1446     1446 (100.0 %)        0
+      mu  90-100     1374     1374 (100.0 %)        0
+      mu 100-110     2253     2253 (100.0 %)        0
+      mu 110-120     3783     3783 (100.0 %)     2081
+      mu 120-130     4910     4910 (100.0 %)     4910
+      mu 130-140     3969     3969 (100.0 %)     3969
+      mu 140-150     1441     1441 (100.0 %)     1441
+      mu 150-160      188      188 (100.0 %)      188
+      mu 160-170        8        8 (100.0 %)        7
+    ActualMu[0] seen in the first 40765 entries: 0.0 to 165.3, window [115.0, 165.0)
+  /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root read 14138 entries, kept 5297 events, 40680960 towers (~2278 MB)
+    rejected: no tower 0, pass flag empty 0, pass flag false 0, no ActualMu 0, outside mu window 7567, no Z (pT <= 0) 1274
+    ActualMu table (slices of 10): entries with ActualMu | no flag | kept (all cuts)
+      mu  30- 40       11       11 (100.0 %)        0
+      mu  40- 50      397      397 (100.0 %)        0
+      mu  50- 60     1031     1031 (100.0 %)        0
+      mu  60- 70     1536     1536 (100.0 %)        0
+      mu  70- 80      893      893 (100.0 %)        0
+      mu  80- 90      860      860 (100.0 %)        0
+      mu  90-100      817      817 (100.0 %)        0
+      mu 100-110     1150     1150 (100.0 %)        0
+      mu 110-120     1962     1962 (100.0 %)      944
+      mu 120-130     2566     2566 (100.0 %)     2121
+      mu 130-140     2059     2059 (100.0 %)     1605
+      mu 140-150      738      738 (100.0 %)      546
+      mu 150-160      114      114 (100.0 %)       80
+      mu 160-170        4        4 (100.0 %)        1
+    ActualMu[0] seen in the first 14138 entries: 36.9 to 164.7, window [115.0, 165.0)
+
+mu reweighting (bin 5.0): common density = min(pZB, pZ)
+    mu bin        nZB      nZ   weight ZB  weight Z
+   115.0-120.0    2081     944     1.000     0.927
+   120.0-125.0    2409     976     0.963     1.000
+   125.0-130.0    2501    1145     1.000     0.919
+   130.0-135.0    2233     871     0.928     1.000
+   135.0-140.0    1736     734     1.000     0.995
+   140.0-145.0     996     382     0.912     1.000
+   145.0-150.0     445     164     0.876     1.000
+   150.0-155.0     151      65     1.000     0.977
+   155.0-160.0      37      15     0.964     1.000
+   160.0-165.0       7       1     0.340     1.000
+   effective statistics: ZB 12575 of 12596 events, Z 5289 of 5297 events
+
+Reference algorithm: db
+Start point of the scan: low[Em,Trex,HadLar,Fcal]=(20,2,29,6) high=(80,6,55,80)
+Counts to MeV: LAr 25 MeV/count, Tile 500 MeV/count
+
+EVALUATION ONLY (no fit): low[Em,Trex,HadLar,Fcal]=(20,2,29,6) high=(80,6,55,80)
+
+=========== T_ref = 20.0 GeV ===========
+  all        rate ref 0.32531  rate new 0.32515  T_new 12.88 GeV   eff ref 0.5205+-0.0151  eff new 0.6216+-0.0146  gain +0.1011 +- 0.0210
+  even half  rate ref 0.33105  rate new 0.33011  T_new 12.66 GeV   eff ref 0.5412+-0.0222  eff new 0.6471+-0.0213  gain +0.1059 +- 0.0308
+  odd half   rate ref 0.31958  rate new 0.31953  T_new 13.10 GeV   eff ref 0.5029+-0.0205  eff new 0.5949+-0.0202  gain +0.0921 +- 0.0288
+  mean of the two halves = +0.0990 +- 0.0211
+
+=========== T_ref = 25.0 GeV ===========
+  all        rate ref 0.20800  rate new 0.20794  T_new 15.80 GeV   eff ref 0.3923+-0.0147  eff new 0.5050+-0.0151  gain +0.1127 +- 0.0211
+  even half  rate ref 0.20786  rate new 0.20778  T_new 15.65 GeV   eff ref 0.4076+-0.0219  eff new 0.5179+-0.0223  gain +0.1103 +- 0.0312
+  odd half   rate ref 0.20814  rate new 0.20798  T_new 15.94 GeV   eff ref 0.3793+-0.0199  eff new 0.4906+-0.0205  gain +0.1113 +- 0.0286
+  mean of the two halves = +0.1108 +- 0.0212
+
+=========== T_ref = 30.0 GeV ===========
+  all        rate ref 0.13688  rate new 0.13680  T_new 18.22 GeV   eff ref 0.2813+-0.0136  eff new 0.4146+-0.0149  gain +0.1333 +- 0.0201
+  even half  rate ref 0.13569  rate new 0.13552  T_new 18.22 GeV   eff ref 0.3019+-0.0205  eff new 0.4349+-0.0221  gain +0.1329 +- 0.0301
+  odd half   rate ref 0.13808  rate new 0.13808  T_new 18.16 GeV   eff ref 0.2638+-0.0181  eff new 0.3992+-0.0201  gain +0.1354 +- 0.0271
+  mean of the two halves = +0.1342 +- 0.0202
