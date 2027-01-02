@@ -1,0 +1,46 @@
+Ajout de branches par TOB de MET dans jFEXMet (a appliquer a la main sur ta version du code).
+Les noms de methodes viennent de xAOD::jFexMETRoI_v1 (Doxygen) : jFexNumber, fpgaNumber, tobEx, tobEy,
+tobRes, tobSat, Ex, Ey, tobEtScale.
+
+1) jFEXMet.h : membres (a cote de m_jfexMET)
+    std::vector<int>   m_tobModule;
+    std::vector<int>   m_tobFpga;
+    std::vector<int>   m_tobExRaw;     // tobEx(), mot de la TOB (unite de resolution)
+    std::vector<int>   m_tobEyRaw;
+    std::vector<int>   m_tobExMeV;     // Ex(), signe et echelle inclus (MeV)
+    std::vector<int>   m_tobEyMeV;
+    std::vector<int>   m_tobRes;
+    std::vector<int>   m_tobScale;     // tobEtScale()
+    std::vector<int>   m_tobSat;
+
+2) jFEXMet.cxx, initialize() : avec les autres MetTree->Branch(...)
+  MetTree->Branch("jFEX_tob_module", &m_tobModule);
+  MetTree->Branch("jFEX_tob_fpga", &m_tobFpga);
+  MetTree->Branch("jFEX_tob_exRaw", &m_tobExRaw);
+  MetTree->Branch("jFEX_tob_eyRaw", &m_tobEyRaw);
+  MetTree->Branch("jFEX_tob_exMeV", &m_tobExMeV);
+  MetTree->Branch("jFEX_tob_eyMeV", &m_tobEyMeV);
+  MetTree->Branch("jFEX_tob_res", &m_tobRes);
+  MetTree->Branch("jFEX_tob_scale", &m_tobScale);
+  MetTree->Branch("jFEX_tob_sat", &m_tobSat);
+
+3) jFEXMet.cxx, execute() : juste avant le remplissage de l'arbre, apres le retrieve de m_jFEXMetTobs
+  if (m_jFEXMetTobs) {
+    for (const xAOD::jFexMETRoI* tob : *m_jFEXMetTobs) {
+      m_tobModule.push_back(tob->jFexNumber());
+      m_tobFpga.push_back(tob->fpgaNumber());
+      m_tobExRaw.push_back(tob->tobEx());
+      m_tobEyRaw.push_back(tob->tobEy());
+      m_tobExMeV.push_back(tob->Ex());
+      m_tobEyMeV.push_back(tob->Ey());
+      m_tobRes.push_back(tob->tobRes());
+      m_tobScale.push_back(tob->tobEtScale());
+      m_tobSat.push_back(tob->tobSat());
+    }
+  }
+
+4) jFEXMet.cxx, la fonction qui vide les vecteurs (celle qui fait m_jfexMET.clear()) :
+  m_tobModule.clear(); m_tobFpga.clear(); m_tobExRaw.clear(); m_tobEyRaw.clear();
+  m_tobExMeV.clear(); m_tobEyMeV.clear(); m_tobRes.clear(); m_tobScale.clear(); m_tobSat.clear();
+
+Attendu : 12 TOB par evenement (6 modules x FPGA 0 et 3). Verifier tobScale (200 ?) et tobSat (0).

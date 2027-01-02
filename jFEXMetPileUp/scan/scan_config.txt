@@ -1,0 +1,73 @@
+# Settings of run_scan.sh. One "KEY = value" per line, '#' starts a comment.
+# Run:  ./run_scan.sh scan_config.txt            (a dry run is available: ./run_scan.sh scan_config.txt --dry-run)
+
+# ---- samples (required). Wildcards and comma separated lists are allowed.
+# ZB_FILES: ZeroBias sample, gives the rate. Z_FILES: Z->mumu sample, gives the efficiency.
+# They must be at the same pile-up.
+ZB_FILES = /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPuZB.root
+Z_FILES  = /eos/user/p/pvaucell/ATLAS/run/l1calo_hist_50k_data_HighPeakMu.root
+# ZB_TREE = MetTree
+# Z_TREE  = MetTree
+
+# ---- inputs
+WEIGHTS = /eos/user/p/pvaucell/ATLAS/source/L1CaloAODAnalysis/data/jFEXParameters/simID_weights.txt
+PREFIX  = jTower
+# Coolinit used as the template of the output file (optional, leave empty for no output coolinit)
+COOLINIT_IN = JfexSystemSettings_test.coolinit
+
+# ---- branches
+# DIMUON_BRANCH = DiMuonPt
+ZB_PASS_BRANCH = PassZB
+
+# ---- pile-up window: events kept on ActualMu (first element); hi <= lo means no cut
+# Wide window: keeps many more events than 130-146. The residual mu difference between ZB and Z is
+# handled by MU_REWEIGHT below.
+ZB_MU_LO = 115
+ZB_MU_HI = 165
+Z_MU_LO  = 115
+Z_MU_HI  = 165
+# MU_REWEIGHT = 1 gives the ZB and the Z sample the same ActualMu distribution (weights per MU_BIN slice,
+# common density = minimum of the two). Rates and efficiencies are then weighted; the log gives the effective
+# statistics. 0 = no weights (only the window above).
+MU_REWEIGHT = 1
+MU_BIN = 5
+# MU_DIAG = 1            # 1 (default): table of ActualMu, of the PassZB flag and of the kept events per slice of 10
+
+# ---- cross-validation
+# FOLDS = 2 (default): fit on the even events and validate on the odd ones, then the reverse; the summary gives the
+# combined gain and tells if the two fitted sets of thresholds agree. FOLDS = 1: fit on even only.
+FOLDS = 2
+
+# ---- freeze some thresholds / evaluate without fitting
+# FIXED = name=value,...  names: lowEm lowTrex lowHadLar lowFcal highEm highTrex highHadLar highFcal
+#   the frozen thresholds are set to the value and not scanned (the others are scanned). Robust directions found at mu 138:
+# FIXED = lowFcal=6,lowTrex=2,highTrex=6
+# EVAL_ONLY = 1 : no fit; the set given by START (and FIXED values) is evaluated on all events and on each half, same rate matching.
+#   Example: START = 16,2,8,6,80,6,64,80 then EVAL_ONLY = 1 (order of START: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal)
+# EVAL_ONLY = 0
+
+# ---- rate matching
+# REF: none | defaults | db  (db = thresholds of the job log). One scan per MET threshold (GeV).
+REF = db
+REF_THRESHOLDS = 12,20,25,30
+# Z pT window of the efficiency figure of merit (GeV)
+PT_LO = 30
+PT_HI = 100
+
+# ---- run
+# 0 = all events of each sample
+MAX_EVENTS = 0
+OUTDIR = scan_mu138
+
+# ---- optional, defaults in brackets
+# START = 20,0,20,22,80,3,64,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
+#                                 # (this one is the job log: EM 20/80, HadTrex 0/3, HadLar 20/64, FCAL 22/80). Leave it
+#                                 # commented to start from the job log.
+# MAX_ITER = 30
+# STEP = 4
+# MAX_COUNT = 255
+# PSEUDO_ZB_PT = 10       # MC without ZeroBias: Z events with pT(Z) < 10 GeV give the rate (no ZB_FILES needed), the others the
+#                         # efficiency; the Z mu window applies to both. On MC use REF = none (the job thresholds are not
+#                         # representative there) and REF_THRESHOLDS = the MET of the no-correction algorithm at the wanted rates
+#                         # (mu 140: 67,80,91 for 12 / 4.7 / 2.1 % ; mu 200: 78,95,107). Keep MU_REWEIGHT = 0 (one sample).
+# EXTRA =                 # free text added to the command line of scan_jfex

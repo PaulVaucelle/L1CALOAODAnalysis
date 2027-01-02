@@ -23,7 +23,7 @@
 //   <MET>        mean of |MET| (GeV)
 // and the thresholds at equal rate. Events are weighted in ActualMu (same weights as the scan) if --mu-reweight 1.
 //
-// One event at a time is kept in memory (like eta_study). Needs ROOT.
+// One event at a time is kept in memory. Needs ROOT.
 // Build:  g++ -O2 -std=c++17 -ffp-contract=off -I../include met_response.cxx -o met_response $(root-config --cflags --libs)
 // Example (one command line):
 //   ./met_response --zb-file l1calo_hist_50k_data_HighPuZB.root --z-file l1calo_hist_50k_data_HighPeakMu.root

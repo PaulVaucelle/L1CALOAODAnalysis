@@ -11,7 +11,6 @@
 #include <random>
 
 #include "JFexScan.h"
-#include "JFexEtaStudy.h"
 
 using namespace jfexpu;
 
@@ -243,81 +242,11 @@ int main() {
     CHECK(vf.effNewValMatched.n > 0, "rate matched validation efficiency exists");
   }
 
-  std::printf("\n== eta study on the toy (mu := 100 * event scale) ==\n");
+  std::printf("\n== scan in firmware arithmetic on the toy ==\n");
   {
-    // events with a known pile-up scale: raw energy per tower grows linearly with the scale
-    Weights ws;
-    makeWeights(ws);
-    std::mt19937 rng(77);
-    std::normal_distribution<double> gauss(0.0, 0.35);
-    std::exponential_distribution<double> ex(1.0);
-    EtaStudy es(0.4, 2.4);
-    Params pa = runCounts();
-    for (int i = 0; i < 300; ++i) {
-      const double scale = std::exp(gauss(rng));
-      TowerSet ts;
-      for (int ie = 0; ie < kEta; ++ie)
-        for (int ip = 0; ip < kPhi; ++ip)
-          for (int k = 0; k < 2; ++k) {
-            const int src = srcOf(ie, k);
-            const double et = (k == 0 ? 400.0 : 500.0) * scale * ex(rng) * kWsrc[src];
-            ts.addTower(static_cast<int>(et), static_cast<float>(-2.3 + 0.2 * ie),
-                        static_cast<float>(-kPi + (ip + 0.5) * 2 * kPi / kPhi), src, ie * kPhi + ip, ws);
-          }
-      ts.endEvent();
-      es.addEvent(ts, 0, pa, 100.0 * scale);
-    }
-    const EtaCell& c = es.cell(G_EM, 0);
-    CHECK(c.raw.ok() && c.raw.slope() > 0.0, "raw energy per tower grows with the toy pile-up scale");
-    CHECK(c.sub.slope() > 0.0 && c.sub.slope() < 3.0 * c.raw.slope(), "subtracted energy grows too, same order");
-    CHECK(c.out.slope() < c.raw.slope(), "the corrected energy grows less than the raw one");
-    std::printf("  EM |eta|<0.4: b_raw %.3f b_sub %.3f b_out %.3f MeV per tower per mu unit\n", c.raw.slope(), c.sub.slope(), c.out.slope());
-    LinFit lf;
-    for (int i = 0; i < 100; ++i) lf.add(i, 3.0 * i + 5.0);
-    CHECK(std::fabs(lf.slope() - 3.0) < 1e-9 && lf.slopeErr() < 1e-9, "linear fit recovers an exact line");
-  }
-
-  std::printf("\n== factors on PileUpWeight per region (firmware arithmetic) ==\n");
-  {
-    Params pf = runCounts();
-    pf.low[0] = 2; pf.low[1] = 0; pf.low[2] = 2; pf.low[3] = 2;
-    pf.high[0] = 80; pf.high[1] = 80; pf.high[2] = 80; pf.high[3] = 80;
-    const std::vector<double> m1 = zb.ts.metGeVFw(&pf, EtaMode::Fixed);
-    Params pa1 = pf;
-    for (double& a : pa1.alpha) a = 1.0;
-    const std::vector<double> m2 = zb.ts.metGeVFw(&pa1, EtaMode::Fixed);
-    bool same = true;
-    for (std::size_t i = 0; i < m1.size(); ++i)
-      if (m1[i] != m2[i]) same = false;
-    CHECK(same, "alpha = 1 everywhere reproduces the MET of the file weights exactly");
-    Params p0 = pf;
-    for (double& a : p0.alpha) a = 0.0;
-    const std::vector<double> mn = zb.ts.metGeVFw(nullptr, EtaMode::Fixed);
-    const std::vector<double> m0 = zb.ts.metGeVFw(&p0, EtaMode::Fixed);
-    double md = 0.0;
-    for (std::size_t i = 0; i < mn.size(); ++i) md = std::max(md, std::fabs(mn[i] - m0[i]));
-    CHECK(md < 1e-9, "alpha = 0 everywhere: nothing subtracted, same MET as no correction (toy energies are positive)");
-    Params pe = pf;
-    pe.alpha[0] = 0.5;  // EM |eta| < 1.6 only
-    const std::vector<double> me = zb.ts.metGeVFw(&pe, EtaMode::Fixed);
-    double dd = 0.0;
-    for (std::size_t i = 0; i < m1.size(); ++i) dd += std::fabs(m1[i] - me[i]);
-    CHECK(dd > 0.0, "changing the factor of one region changes the MET");
-    // regions of the toy towers: EM (src 0) |eta| < 1.6 -> alphaIdx 0, src 2 (EMEC) at 1.6-2.3 -> 1
-    bool idxOk = true;
-    for (std::size_t k = zb.ts.evBegin(0); k < zb.ts.evEnd(0); ++k) {
-      const Tower& t = zb.ts.tower(k);
-      if (t.group == G_EM && t.alphaIdx > 2) idxOk = false;
-      if (t.group == G_HAD_TREX && (t.alphaIdx != 3 && t.alphaIdx != 4)) idxOk = false;
-      if (t.group == G_HAD_LAR && (t.alphaIdx != 5 && t.alphaIdx != 6)) idxOk = false;
-    }
-    CHECK(idxOk, "alpha region index consistent with the group");
-    CHECK(effArea(zb.ts.tower(zb.ts.evBegin(0)), pe) >= 0, "effective area is non negative");
-
-    // scan including the factors, firmware arithmetic, on the toy
+    // scan in firmware arithmetic (thresholds in counts), on the toy
     ScanSetup sa;
     sa.fw = true;
-    sa.alphaScan = true;
     sa.ptLo = 30.0;
     sa.ptHi = 100.0;
     const Counts st0 = makeCounts({4, 0, 4, 4, 60, 8, 60, 60});
@@ -328,7 +257,7 @@ int main() {
     bool monoA = true;
     for (std::size_t i = 1; i < oa.history.size(); ++i)
       if (oa.history[i].res.eff < oa.history[i - 1].res.eff - 1e-12) monoA = false;
-    CHECK(monoA && valid(oa.best, sa), "scan with the alpha coordinates is monotonic and valid");
+    CHECK(monoA && valid(oa.best, sa), "scan in firmware arithmetic is monotonic and valid");
     std::printf("  best (toy, fw): %s\n", countsToString(oa.best).c_str());
   }
 

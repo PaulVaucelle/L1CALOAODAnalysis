@@ -68,8 +68,6 @@ add ZB_TREE --zb-tree
 add Z_TREE --z-tree
 add DIMUON_BRANCH --dimuon-branch
 add ZB_PASS_BRANCH --zb-pass-branch
-add ETA_MODE --eta-mode
-add ARITH --arith
 add START --start
 add MAX_ITER --max-iter
 add STEP --step
@@ -82,8 +80,6 @@ add Z_MU_LO --z-mu-lo
 add Z_MU_HI --z-mu-hi
 add FIXED --fix
 add EVAL_ONLY --eval-only
-add SCAN_ALPHA --scan-alpha
-add ALPHA --alpha
 add FOLDS --folds
 add MU_REWEIGHT --mu-reweight
 add MU_BIN --mu-bin

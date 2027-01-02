@@ -215,22 +215,15 @@ struct ScanSetup {
   double ptLo = 30.0;  // GeV, window of the figure of merit
   double ptHi = 100.0;
   int maxCount = 255;  // upper bound of every integer threshold
-  std::array<bool, 8 + kNAlpha> frozen = {};  // coordinates not scanned (8 thresholds, then the kNAlpha factors)
-  bool alphaScan = false;  // also scan the factors on PileUpWeight per region (firmware arithmetic only)
+  std::array<bool, 8> frozen = {};  // thresholds not scanned
   int trainParity = 0;  // parity of the event index of the train half (0 even, 1 odd); the other half validates
 };
 
-// Point of the scan: low[0..3], high[0..3] in the order Em, HadTrex, HadLar, Fcal (counts), then the factors on
-// PileUpWeight of the kNAlpha regions in units of 1/32 (32 = the weights of the file).
-constexpr int kAlphaOne = 32;
-constexpr int kNCoord = 8 + kNAlpha;
-using Counts = std::array<int, kNCoord>;
+// Point of the scan: low[0..3], high[0..3] in the order Em, HadTrex, HadLar, Fcal (counts).
+using Counts = std::array<int, 8>;
 
 inline Counts makeCounts(const std::array<int, 8>& th) {
-  Counts c;
-  for (int i = 0; i < 8; ++i) c[i] = th[i];
-  for (int i = 0; i < kNAlpha; ++i) c[8 + i] = kAlphaOne;
-  return c;
+  return th;
 }
 
 inline Counts countsFromParams(const Params& p) {
@@ -239,7 +232,6 @@ inline Counts countsFromParams(const Params& p) {
     c[g] = p.low[g];
     c[4 + g] = p.high[g];
   }
-  for (int i = 0; i < kNAlpha; ++i) c[8 + i] = static_cast<int>(std::lround(p.alpha[i] * kAlphaOne));
   return c;
 }
 
@@ -253,7 +245,6 @@ inline Params toMev(const Counts& c, const ScanSetup& s) {
     p.high[g] = c[4 + g] * scale;
   }
   p.puNc = 0;  // not a DB parameter, not scanned
-  for (int i = 0; i < kNAlpha; ++i) p.alpha[i] = static_cast<double>(c[8 + i]) / kAlphaOne;
   return p;
 }
 
@@ -262,8 +253,6 @@ inline bool valid(const Counts& c, const ScanSetup& s) {
     if (c[g] < 0 || c[4 + g] > s.maxCount) return false;
     if (c[g] >= c[4 + g]) return false;
   }
-  for (int i = 0; i < kNAlpha; ++i)
-    if (c[8 + i] < 0 || c[8 + i] > 4 * kAlphaOne) return false;
   return true;
 }
 
@@ -325,14 +314,6 @@ inline std::string countsToString(const Counts& c) {
   std::ostringstream o;
   o << "low[Em,Trex,HadLar,Fcal]=(" << c[0] << "," << c[1] << "," << c[2] << "," << c[3]
     << ") high=(" << c[4] << "," << c[5] << "," << c[6] << "," << c[7] << ")";
-  bool anyAlpha = false;
-  for (int i = 0; i < kNAlpha; ++i)
-    if (c[8 + i] != kAlphaOne) anyAlpha = true;
-  if (anyAlpha) {
-    o << std::fixed << std::setprecision(2) << " alpha[" ;
-    for (int i = 0; i < kNAlpha; ++i) o << (i ? "," : "") << static_cast<double>(c[8 + i]) / kAlphaOne;
-    o << "]";
-  }
   return o.str();
 }
 
@@ -363,11 +344,10 @@ inline ScanOutput coordinateDescent(const Counts& start, const Sample& zb, const
   int step = startStep;
   for (int iter = 1; iter <= maxIter && step >= 1; ++iter) {
     bool improved = false;
-    const int nCoord = s.alphaScan ? kNCoord : 8;
-    for (int k = 0; k < nCoord; ++k) {
+    for (int k = 0; k < 8; ++k) {
       if (s.frozen[k]) continue;
       const bool isTile = (k == 1 || k == 5);
-      const int sk = isTile ? std::max(1, step / 4) : step;  // alpha coordinates: units of 1/32
+      const int sk = isTile ? std::max(1, step / 4) : step;
       const int deltas[4] = {-2 * sk, -sk, sk, 2 * sk};
       Counts bestC = cur;
       Result bestR = curRes;

@@ -44,19 +44,7 @@ FOLDS = 2
 # FIXED = lowFcal=6,lowTrex=2,highTrex=6
 # EVAL_ONLY = 1 : no fit; the set given by START (and FIXED values) is evaluated on all events and on each half, same rate matching.
 #   Example: START = 20,2,8,6,80,6,64,80 then EVAL_ONLY = 1 (order of START: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal)
-EVAL_ONLY = 1
-
-# ---- factors on PileUpWeight per region (firmware arithmetic)
-# SCAN_ALPHA = 1 : also scan 9 factors alpha (1 = the weights of the file; steps of 1/32), regions in this order:
-#   aEmCentral (EM |eta|<1.6), aEmMid (1.6-2.4), aEmFwd (>=2.4), aTileCentral (Tile <1.0), aTileOuter (>=1.0),
-#   aHadLarMid (HadLar <2.4), aHadLarFwd (>=2.4), aFcalLow (FCAL <3.8), aFcalHigh (>=3.8)
-# ALPHA = 1,1,1,1,1,1,1,1,1    # starting values (floats) in the same order
-# FIXED accepts the names above too, e.g.  FIXED = lowFcal=6,lowTrex=2,highTrex=6,aTileCentral=1.0
-# The thresholds of candidate A can be frozen all together to scan the factors only:
-# START = 20,2,4,6,84,6,48,80
-#FIXED = lowEm=20,lowTrex=2,lowHadLar=4,lowFcal=6,highEm=84,highTrex=6,highHadLar=48,highFcal=80
-# SCAN_ALPHA = 0
-# (the factors are not written in the coolinit yet)
+# EVAL_ONLY = 0
 
 # ---- rate matching
 # REF: none | defaults | db  (db = thresholds of the job log). One scan per MET threshold (GeV).
@@ -72,11 +60,8 @@ MAX_EVENTS = 0
 OUTDIR = eval_A2_data
 
 # ---- optional, defaults in brackets
-# ETA_MODE = fixed        # fixed | buggy
-# ARITH = fw              # fw | float
-START = 28,2,8,6,84,6,48,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
-#START = 20,2,29,6,80,6,55,80
-#                              # (this one is the job log: EM 20/80, HadTrex 0/3, HadLar 20/64, FCAL 22/80). Leave it
+# START = 20,0,20,22,80,3,64,80   # starting point, order: lowEm,lowTrex,lowHadLar,lowFcal,highEm,highTrex,highHadLar,highFcal
+#                                 # (this one is the job log: EM 20/80, HadTrex 0/3, HadLar 20/64, FCAL 22/80). Leave it
 #                                 # commented to start from the job log.
 # MAX_ITER = 30
 # STEP = 4
@@ -86,6 +71,3 @@ START = 28,2,8,6,84,6,48,80   # starting point, order: lowEm,lowTrex,lowHadLar,l
 #                         # representative there) and REF_THRESHOLDS = the MET of the no-correction algorithm at the wanted rates
 #                         # (mu 140: 67,80,91 for 12 / 4.7 / 2.1 % ; mu 200: 78,95,107). Keep MU_REWEIGHT = 0 (one sample).
 # EXTRA =                 # free text added to the command line of scan_jfex
-
-
-
